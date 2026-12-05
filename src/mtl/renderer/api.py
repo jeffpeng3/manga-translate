@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import deque
 from pathlib import Path
 
@@ -14,11 +15,16 @@ from PIL import Image, ImageDraw
 
 from .layout import Region, draw_region
 
-DEFAULT_FONTS = [
+_FONT_CANDIDATES = [
+    os.environ.get("MTL_FONT", ""),
     str(Path.home() / "manga-translate/fonts/msyh.ttc"),
-    "/home/jeff/services/manga-translator-ui/fonts/msyh.ttc",
-    "/home/jeff/services/manga-translator-ui/fonts/Arial-Unicode-Regular.ttf",
+    str(Path.home() / ".local/share/fonts/msyh.ttc"),
+    "/usr/share/fonts/truetype/msttcorefonts/Arial.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJKtc-Regular.otf",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
 ]
+DEFAULT_FONTS = [p for p in _FONT_CANDIDATES if p]
 
 
 def _bbox(lines) -> tuple[int, int, int, int]:
