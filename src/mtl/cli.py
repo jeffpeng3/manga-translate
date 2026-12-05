@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-VERSION = "0.1.15"
+VERSION = "0.1.16"
 SOURCE_DEFAULT = {"manga": "ja", "generic": "auto"}
 
 
@@ -81,12 +81,20 @@ def cmd_render(args) -> int:
     from .renderer.api import render_page
 
     root = Path(args.root).expanduser()
-    img, work, default_out = _paths(root, args)
-    js = Path(args.json) if args.json else (work / "regions.json" if (work / "regions.json").exists() else _page_json(root, getattr(args, "ep", ""), getattr(args, "page", "")))
-    base = Path(args.base) if args.base else (work / "inpainted.png" if (work / "inpainted.png").exists() else img)
-    out = Path(args.out) if args.out else default_out
+    if getattr(args, "json", None):
+        js = Path(args.json).expanduser()
+        work = js.parent
+        base = Path(args.base).expanduser() if args.base else (work / "inpainted.png")
+        if not base.exists():
+            raise SystemExit("--json 模式需要 --base，或 work 目錄內有 inpainted.png")
+        out = Path(args.out).expanduser() if args.out else (work / "rendered.png")
+    else:
+        img, work, default_out = _paths(root, args)
+        js = work / "regions.json"
+        base = Path(args.base).expanduser() if args.base else (work / "inpainted.png" if (work / "inpainted.png").exists() else img)
+        out = Path(args.out).expanduser() if args.out else default_out
     out.parent.mkdir(parents=True, exist_ok=True)
-    res = render_page(base, js, out, scale=args.scale, use_bubble=args.bubble,
+    res = render_page(base, js, out, scale=getattr(args, "scale", 1.0), use_bubble=getattr(args, "bubble", False),
                       min_size=args.min_size, max_size=args.max_size)
     print(f"{res['regions']} regions -> {out}")
     return 0
@@ -378,6 +386,7 @@ def _add_page_tools(group, profile: str):
     p = group.add_parser("render", help="依 regions.json 重新上字")
     _add_input(p)
     p.add_argument("--base"); p.add_argument("--json"); p.add_argument("--out")
+    p.add_argument("--scale", type=float, default=1.0, help="底圖相對 regions.json 座標的縮放")
     p.add_argument("--min-size", type=int, default=8)
     p.add_argument("--max-size", type=int, default=96)
     p.set_defaults(func=cmd_render, profile=profile)

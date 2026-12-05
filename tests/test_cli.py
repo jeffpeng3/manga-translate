@@ -107,3 +107,37 @@ def test_run_help_mentions_paths(capsys):
         pass
     out = capsys.readouterr().out
     assert "translated/ep03" in out and "<root>/work/" in out
+
+
+def _render_fixture(tmp_path):
+    import json
+    from PIL import Image
+    work = tmp_path / "work" / "_" / "page"
+    work.mkdir(parents=True)
+    Image.new("RGB", (200, 300), "white").save(work / "inpainted.png")
+    (work / "regions.json").write_text(json.dumps({
+        "width": 200, "height": 300,
+        "regions": [{"lines": [[[20, 20], [180, 20], [180, 280], [20, 280]]],
+                     "text": "x", "translation": "測試", "direction": "v", "font_size": 12}]
+    }, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "page.png").write_bytes(b"")
+    return work
+
+
+def test_render_with_image(tmp_path):
+    work = _render_fixture(tmp_path)
+    assert main(["--root", str(tmp_path), "manga", "render", "--image", str(tmp_path / "page.png")]) == 0
+    assert (tmp_path / "translated" / "page.png").exists()
+
+
+def test_render_with_json_only(tmp_path):
+    work = _render_fixture(tmp_path)
+    out = tmp_path / "explicit.png"
+    assert main(["manga", "render", "--json", str(work / "regions.json"), "--out", str(out)]) == 0
+    assert out.exists()
+
+
+def test_render_json_defaults_to_rendered(tmp_path):
+    work = _render_fixture(tmp_path)
+    assert main(["manga", "render", "--json", str(work / "regions.json")]) == 0
+    assert (work / "rendered.png").exists()
