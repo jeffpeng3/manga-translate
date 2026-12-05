@@ -11,11 +11,11 @@ description: 把漫畫頁翻成中文，以「頁」為單位。偵測、OCR、�
 ## 安裝
 
 ```bash
-uv tool install --python 3.12 "mtl-manga[gpu,crf]"
+uv tool install --python 3.12 "mtl-manga[gpu,crf,generic]"
 mtl selftest
 ```
 
-`crf-reborn` 只有 cp312 wheel，所以必須指定 Python 3.12。
+`crf-reborn` 只有 cp312 wheel，所以必須指定 Python 3.12。`generic` extra 只有用 `--profile generic` 時才需要。
 換版本時加 `--refresh` 讓索引快取更新。
 
 需要中文字型：`MTL_FONT=/path/font.ttc`，或放在 `~/manga-translate/fonts/`。
