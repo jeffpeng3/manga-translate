@@ -6,7 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.1.15"
+SOURCE_DEFAULT = {"manga": "ja", "generic": "auto"}
 
 
 
@@ -27,13 +28,16 @@ def _iter_targets(root: Path, args):
         eps = [root / "original" / args.ep]
     else:
         return [(_paths(root, args))]
+    exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
     targets = []
     for ep_dir in eps:
-        pages = [args.page] if getattr(args, "page", None) else sorted(f.stem for f in ep_dir.glob("*.png"))
-        for page in pages:
-            img = ep_dir / f"{page}.png"
-            targets.append((img, root / "work" / ep_dir.name / page,
-                            root / "translated" / ep_dir.name / f"{page}.png"))
+        if getattr(args, "page", None):
+            matches = [f for f in ep_dir.iterdir() if f.stem == args.page and f.suffix.lower() in exts]
+        else:
+            matches = sorted((f for f in ep_dir.iterdir() if f.suffix.lower() in exts), key=lambda f: f.name)
+        for img in matches:
+            targets.append((img, root / "work" / ep_dir.name / img.stem,
+                            root / "translated" / ep_dir.name / f"{img.stem}.png"))
     return targets
 
 
@@ -146,7 +150,11 @@ def cmd_ocr(args) -> int:
 
     root = Path(args.root).expanduser()
     img, work, _ = _paths(root, args)
-    res = asyncio.run(ocr_page(img, work, device=args.device))
+    if getattr(args, "profile", "manga") == "generic":
+        from .steps.generic import detect_and_ocr
+        res = detect_and_ocr(img, work)
+    else:
+        res = asyncio.run(ocr_page(img, work, device=args.device))
     print(json.dumps(res, ensure_ascii=False))
     return 0
 
@@ -158,7 +166,8 @@ def cmd_translate(args) -> int:
     root = Path(args.root).expanduser()
     _, work, _ = _paths(root, args)
     gl = Path(args.glossary).expanduser() if args.glossary else None
-    res = asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model))
+    src = args.source_lang or SOURCE_DEFAULT.get(getattr(args, "profile", "manga"), "ja")
+    res = asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model, source_lang=src))
     print(json.dumps(res, ensure_ascii=False))
     return 0
 
@@ -282,10 +291,10 @@ def cmd_run(args) -> int:
                 asyncio.run(ocr_page(img, work, device=args.device))
             if not args.skip_translate:
                 gl = Path(args.glossary).expanduser() if args.glossary else None
-                src = args.source_lang or ("auto" if getattr(args, "profile", "manga") == "generic" else "ja")
+                src = args.source_lang or SOURCE_DEFAULT.get(args.profile, "ja")
                 asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model,
                                            source_lang=src))
-            if args.refine:
+            if getattr(args, "refine", False):
                 from .steps.refine import refine_page
                 refine_page(img, work)
             asyncio.run(inpaint_page(img, work, device=args.device, size=args.inpaint_size))
@@ -332,58 +341,23 @@ def cmd_selftest(args) -> int:
     return 0 if ok else 1
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="mtl", description=f"manga translate pipeline v{VERSION}")
-    ap.add_argument("--root", default="~/manga",
-                    help="資料根目錄（預設 ~/manga）。結構：original/epNN/NNN.png、work/、translated/")
-    sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("render", help="依翻譯 JSON 重新上字")
-    _add_input(p)
-    p.add_argument("--base"); p.add_argument("--json"); p.add_argument("--out")
-    p.add_argument("--scale", type=float, default=1.0)
-    p.add_argument("--bubble", action="store_true")
-    p.add_argument("--min-size", type=int, default=8)
-    p.add_argument("--max-size", type=int, default=96)
-    p.set_defaults(func=cmd_render)
-
-    p = sub.add_parser("text", help="列出某頁的 id / 原文 / 譯文")
-    _add_input(p)
-    p.set_defaults(func=cmd_text)
-
-    p = sub.add_parser("set-text", help="改某個區塊的譯文")
-    _add_input(p)
-    p.add_argument("--id", type=int, required=True)
-    p.add_argument("text")
-    p.set_defaults(func=cmd_set_text)
-
-    p = sub.add_parser("qa", help="掃描外語殘留與未翻譯")
-    p.set_defaults(func=cmd_qa)
-
-    p = sub.add_parser("import", help="匯入舊版翻譯 JSON")
-    _add_input(p)
-    p.add_argument("--src")
-    p.set_defaults(func=cmd_import)
-
-    p = sub.add_parser("selftest", help="不需 GPU 的最小驗證")
-    p.set_defaults(func=cmd_selftest)
-
-    p = sub.add_parser(
-        "run",
-        help="完整流程（單頁／資料夾／單集／全部）",
-        epilog=(
-            "輸出位置：\n"
-            "  --image a.png      -> <root>/translated/a.png\n"
-            "  --dir inbox/       -> <root>/translated/<檔名>.png\n"
-            "  --ep ep03          -> <root>/translated/ep03/<page>.png\n"
-            "  --all              -> <root>/translated/ep*/<page>.png\n"
-            "中間產物一律在 <root>/work/ 下。"
-        ),
+def _add_run_parser(group, profile: str):
+    epilog = (
+        "輸出位置：\n"
+        "  --image a.png      -> <root>/translated/a.png\n"
+        "  --dir inbox/       -> <root>/translated/<檔名>.png\n"
+        "  --ep ep03          -> <root>/translated/ep03/<page>.png\n"
+        "  --all              -> <root>/translated/ep*/<page>.png\n"
+        "中間產物一律在 <root>/work/ 下。"
+    )
+    p = group.add_parser(
+        "run", help="完整流程（單頁／資料夾／單集／全部）", epilog=epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--image", help="單張圖片；輸出 <root>/translated/<檔名>.png")
     p.add_argument("--dir", help="資料夾內所有圖片；各自輸出到 <root>/translated/<檔名>.png")
-    p.add_argument("--ep", help="集數資料夾名稱，讀 <root>/original/<ep>/*.png；輸出 <root>/translated/<ep>/")
+    p.add_argument("--ep", help="集數資料夾名稱，讀 <root>/original/<ep>/*.png")
     p.add_argument("--page", help="頁面檔名（不含副檔名），配合 --ep 只跑一頁")
     p.add_argument("--all", action="store_true", help="跑 <root>/original/ep*/ 全部集數")
     p.add_argument("--skip-translate", action="store_true", help="跳過翻譯，用既有譯文重排版")
@@ -391,51 +365,95 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--base", help="翻譯端點（預設 MTL_API_BASE 或 127.0.0.1:8888/v1）")
     p.add_argument("--model", help="模型名稱（預設 MTL_MODEL 或 model）")
     p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None,
-                   help="來源語言；manga 預設 ja、generic 預設 auto")
-    p.add_argument("--refine", action="store_true", help="DenseCRF 精煉遮罩（需 crf extra）")
-    p.add_argument("--profile", choices=["manga", "generic"], default="manga")
+                   help=f"來源語言（此模式預設 {SOURCE_DEFAULT[profile]}）")
+    if profile == "manga":
+        p.add_argument("--refine", action="store_true", help="DenseCRF 精煉遮罩（需 crf extra）")
     p.add_argument("--inpaint-size", type=int, default=2048, help="修補解析度，越小越快越模糊")
     p.add_argument("--device", default="cuda", help="cuda 或 cpu")
-    p.set_defaults(func=cmd_run)
+    p.set_defaults(func=cmd_run, profile=profile)
+    return p
 
-    p = sub.add_parser("detect", help="偵測文字區塊（koharu）")
+
+def _add_page_tools(group, profile: str):
+    p = group.add_parser("render", help="依 regions.json 重新上字")
     _add_input(p)
-    p.add_argument("--device", default="cuda", help="cuda 或 cpu")
-    p.set_defaults(func=cmd_detect)
+    p.add_argument("--base"); p.add_argument("--json"); p.add_argument("--out")
+    p.add_argument("--min-size", type=int, default=8)
+    p.add_argument("--max-size", type=int, default=96)
+    p.set_defaults(func=cmd_render, profile=profile)
 
-    p = sub.add_parser("ocr", help="OCR（hayai）")
+    p = group.add_parser("text", help="列出某頁的 id / 原文 / 譯文")
     _add_input(p)
-    p.add_argument("--device", default="cuda", help="cuda 或 cpu")
-    p.set_defaults(func=cmd_ocr)
+    p.set_defaults(func=cmd_text)
 
-    p = sub.add_parser("translate", help="翻譯（OpenAI 相容端點）")
+    p = group.add_parser("set-text", help="改某個區塊的譯文")
     _add_input(p)
-    p.add_argument("--glossary", help="術語表 YAML")
-    p.add_argument("--base", help="翻譯端點（預設 MTL_API_BASE 或 127.0.0.1:8888/v1）")
-    p.add_argument("--model", help="模型名稱（預設 MTL_MODEL 或 model）")
-    p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None,
-                   help="來源語言；manga 預設 ja、generic 預設 auto")
-    p.set_defaults(func=cmd_translate)
+    p.add_argument("--id", type=int, required=True)
+    p.add_argument("text")
+    p.set_defaults(func=cmd_set_text, profile=profile)
 
-    p = sub.add_parser("refine", help="遮罩精煉（DenseCRF，需 crf extra）")
+    p = group.add_parser("translate", help="翻譯（OpenAI 相容端點）")
+    _add_input(p)
+    p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
+    p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None)
+    p.set_defaults(func=cmd_translate, profile=profile)
+
+    p = group.add_parser("inpaint", help="修補（lama_large）")
+    _add_input(p)
+    p.add_argument("--device", default="cuda"); p.add_argument("--size", type=int, default=2048)
+    p.set_defaults(func=cmd_inpaint, profile=profile)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="mtl", description=f"漫畫／圖片翻譯管線 v{VERSION}")
+    ap.add_argument("--root", default="~/manga",
+                    help="資料根目錄（預設 ~/manga）。結構：original/epNN/NNN.png、work/、translated/")
+    top = ap.add_subparsers(dest="group", required=True)
+
+    # 全域工具
+    p = top.add_parser("qa", help="掃描外語殘留與未翻譯")
+    p.set_defaults(func=cmd_qa)
+    p = top.add_parser("selftest", help="不需 GPU 的最小驗證")
+    p.set_defaults(func=cmd_selftest)
+    p = top.add_parser("import", help="匯入舊版翻譯 JSON")
+    _add_input(p)
+    p.add_argument("--src")
+    p.set_defaults(func=cmd_import)
+
+    # 漫畫模式
+    g = top.add_parser("manga", help="日文漫畫：koharu 偵測 + hayai OCR + 直排氣泡排版")
+    gs = g.add_subparsers(dest="cmd", required=True)
+    _add_run_parser(gs, "manga")
+    p = gs.add_parser("detect", help="偵測文字區塊（koharu）")
+    _add_input(p)
+    p.add_argument("--device", default="cuda")
+    p.set_defaults(func=cmd_detect, profile="manga")
+    p = gs.add_parser("ocr", help="OCR（hayai）")
+    _add_input(p)
+    p.add_argument("--device", default="cuda")
+    p.set_defaults(func=cmd_ocr, profile="manga")
+    p = gs.add_parser("refine", help="DenseCRF 精煉遮罩（需 crf extra）")
     _add_input(p)
     p.add_argument("--iters", type=int, default=5)
-    p.set_defaults(func=cmd_refine)
-
-    p = sub.add_parser("inpaint", help="修補（lama_large）")
-    _add_input(p)
-    p.add_argument("--device", default="cuda", help="cuda 或 cpu"); p.add_argument("--size", type=int, default=2048)
-    p.set_defaults(func=cmd_inpaint)
-
-    p = sub.add_parser("upscale", help="放大（MangaJaNai）")
+    p.set_defaults(func=cmd_refine, profile="manga")
+    p = gs.add_parser("upscale", help="放大（MangaJaNai）")
     _add_input(p)
     p.add_argument("--ratio", type=int, default=2); p.add_argument("--device", default="cuda")
-    p.set_defaults(func=cmd_upscale)
-
-    p = sub.add_parser("colorize", help="上色（mc2）")
+    p.set_defaults(func=cmd_upscale, profile="manga")
+    p = gs.add_parser("colorize", help="上色（mc2）")
     _add_input(p)
     p.add_argument("--size", type=int, default=2048); p.add_argument("--device", default="cuda")
-    p.set_defaults(func=cmd_colorize)
+    p.set_defaults(func=cmd_colorize, profile="manga")
+    _add_page_tools(gs, "manga")
+
+    # 通用模式
+    g = top.add_parser("generic", help="資訊圖／簡報／截圖：RapidOCR + 橫排")
+    gs = g.add_subparsers(dest="cmd", required=True)
+    _add_run_parser(gs, "generic")
+    p = gs.add_parser("ocr", help="偵測＋OCR（RapidOCR）")
+    _add_input(p)
+    p.set_defaults(func=cmd_ocr, profile="generic")
+    _add_page_tools(gs, "generic")
 
     args = ap.parse_args(argv)
     return args.func(args)

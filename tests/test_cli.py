@@ -15,11 +15,11 @@ def _make_page(tmp_path: Path):
 
 def test_text_and_set_text(tmp_path, capsys):
     d = _make_page(tmp_path)
-    assert main(["--root", str(tmp_path), "text", "--ep", "ep01", "--page", "001"]) == 0
+    assert main(["--root", str(tmp_path), "manga", "text", "--ep", "ep01", "--page", "001"]) == 0
     out = capsys.readouterr().out
     assert "測試" in out
 
-    assert main(["--root", str(tmp_path), "set-text", "--ep", "ep01", "--page", "001", "--id", "1", "新譯文"]) == 0
+    assert main(["--root", str(tmp_path), "manga", "set-text", "--ep", "ep01", "--page", "001", "--id", "1", "新譯文"]) == 0
     import json
     data = json.loads((d / "regions.json").read_text())
     assert data["regions"][0]["translation"] == "新譯文"
@@ -27,7 +27,7 @@ def test_text_and_set_text(tmp_path, capsys):
 
 def test_set_text_bad_id(tmp_path):
     _make_page(tmp_path)
-    assert main(["--root", str(tmp_path), "set-text", "--ep", "ep01", "--page", "001", "--id", "9", "x"]) == 2
+    assert main(["--root", str(tmp_path), "manga", "set-text", "--ep", "ep01", "--page", "001", "--id", "9", "x"]) == 2
 
 
 def test_import_old_translations(tmp_path):
@@ -60,9 +60,9 @@ def test_single_image_text_and_set(tmp_path, capsys):
         "regions": [{"lines": [[[0, 0], [1, 0], [1, 1], [0, 1]]], "text": "テスト", "translation": "測試"}]
     }, ensure_ascii=False), encoding="utf-8")
 
-    assert main(["--root", str(tmp_path), "text", "--image", str(img)]) == 0
+    assert main(["--root", str(tmp_path), "manga", "text", "--image", str(img)]) == 0
     assert "測試" in capsys.readouterr().out
-    assert main(["--root", str(tmp_path), "set-text", "--image", str(img), "--id", "1", "換掉"]) == 0
+    assert main(["--root", str(tmp_path), "manga", "set-text", "--image", str(img), "--id", "1", "換掉"]) == 0
     data = json.loads((work / "regions.json").read_text())
     assert data["regions"][0]["translation"] == "換掉"
 
@@ -102,7 +102,7 @@ def test_detect_lang():
 
 def test_run_help_mentions_paths(capsys):
     try:
-        main(["run", "--help"])
+        main(["manga", "run", "--help"])
     except SystemExit:
         pass
     out = capsys.readouterr().out

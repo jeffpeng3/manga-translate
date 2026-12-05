@@ -8,8 +8,8 @@
 | `generic` | RapidOCR（PP-OCR 系列 ONNX） | RapidOCR | 橫排 | 資訊圖、簡報、截圖、英文海報 |
 
 ```bash
-mtl run --image page.png                    # manga
-mtl run --image chart.png --profile generic # generic
+mtl manga   run --image page.png   # 漫畫
+mtl generic run --image chart.png  # 資訊圖
 ```
 
 ## 效果差異
@@ -30,7 +30,6 @@ mtl run --image chart.png --profile generic # generic
 
 | 選項 | 預設 | 作用 |
 |---|---|---|
-| `--profile` | `manga` | 切換偵測／OCR／排版策略 |
 | `--source-lang` | 依 profile（manga→ja、generic→auto） | 翻譯 prompt；`auto` 用語言偵測 |
 | `--glossary` | 無 | 自帶術語表，固定譯法 |
 | `--refine` | 關 | DenseCRF 收斂遮罩，字形邊緣更貼 |

@@ -1,12 +1,18 @@
 ---
 name: manga-translate
-description: 把漫畫頁翻成中文，以「頁」為單位。偵測、OCR、修補、排版全在本機 GPU，翻譯走 OpenAI 相容端點（本機 vLLM 或任何相容服務）。支援單頁、多頁資料夾、單集、多集。當使用者要翻譯漫畫、改某頁某句、或重建已翻譯頁面時使用。
+description: 把漫畫頁或含文字的圖片翻成中文。兩種模式各自成一個命令群：manga（日文漫畫：偵測氣泡、直排、擬聲詞過濾）與 generic（資訊圖／簡報／截圖：橫排文字）。翻譯走 OpenAI 相容端點，其餘全在本機 GPU。當使用者要翻譯圖片、改某頁某句、或重建已翻譯頁面時使用。
 ---
 
 # manga-translate
 
-一次處理一頁：偵測文字 → OCR → 翻譯 → 修補 → 排版。
-批量只是把同一頁流程重複，工具本身以單頁為主。
+一次處理一頁。批量只是重複同一頁流程。
+
+兩個命令群，選錯會明顯影響效果：
+
+| 群 | 適用 | 偵測／OCR／排版 |
+|---|---|---|
+| `mtl manga` | 日文漫畫、同人誌 | koharu 氣泡偵測 + hayai OCR + 直排＋氣泡內縮 |
+| `mtl generic` | 資訊圖、簡報、截圖、英文海報 | RapidOCR + 橫排 |
 
 ## 安裝
 
@@ -15,108 +21,76 @@ uv tool install --python 3.12 "mtl-manga[gpu,crf,generic]"
 mtl selftest
 ```
 
-`crf-reborn` 只有 cp312 wheel，所以必須指定 Python 3.12。`generic` extra 只有用 `--profile generic` 時才需要。
-換版本時加 `--refresh` 讓索引快取更新。
+`crf-reborn` 只有 cp312 wheel，必須指定 Python 3.12。
+字型：`MTL_FONT=/path/font.ttc`，或放在 `~/manga-translate/fonts/`。
 
-需要中文字型：`MTL_FONT=/path/font.ttc`，或放在 `~/manga-translate/fonts/`。
-
-## 單頁（主要用法）
+## 單頁
 
 ```bash
-mtl run --image ~/inbox/page.png
+mtl manga   run --image page.png     # 漫畫
+mtl generic run --image chart.png    # 資訊圖
 ```
 
-成品：`~/manga/translated/page.png`
-中間產物：`~/manga/work/_/page/`（`regions.json`、`mask.png`、`bubble.png`、`inpainted.png`）
+成品 `<root>/translated/<檔名>.png`，中間產物 `<root>/work/_/<檔名>/`。
 
-## 多頁：同一個資料夾
+## 多頁（資料夾）
 
 ```bash
-mtl run --dir ~/inbox
+mtl manga run --dir ~/inbox
 ```
-
-每張圖各自輸出到 `translated/<檔名>.png`。
 
 ## 單集
 
-```
-~/manga/original/ep03/001.png … 018.png
-```
-
 ```bash
-mtl run --ep ep03
+mtl manga run --ep ep03              # 整集
+mtl manga run --ep ep03 --page 007   # 只跑一頁
 ```
-
-不給 `--page` 就整集跑；只跑一頁：`mtl run --ep ep03 --page 007`。
 
 ## 多集
 
 ```bash
-mtl run --all
+mtl manga run --all
 ```
 
-依 `original/ep*/` 的順序逐集逐頁處理。輸出在 `translated/epNN/`。
+讀 `<root>/original/ep*/`，輸出 `<root>/translated/ep*/`。支援 png/jpg/webp/bmp。
 
 ## 分步執行
 
-需要中途檢查或只重跑某一步時，把流程拆開：
-
 ```bash
-mtl detect    --image page.png    # 框 + 遮罩 + 氣泡
-mtl refine    --image page.png    # 選配：DenseCRF 收斂遮罩
-mtl ocr       --image page.png
-mtl translate --image page.png
-mtl inpaint   --image page.png
-mtl render    --image page.png
+mtl manga detect    --image page.png   # 框 + 遮罩 + 氣泡
+mtl manga refine    --image page.png   # 選配：DenseCRF 收斂遮罩
+mtl manga ocr       --image page.png
+mtl manga translate --image page.png
+mtl manga inpaint   --image page.png
+mtl manga render    --image page.png
 ```
 
-`--ep/--page` 與 `--image` 可互換，資料根目錄用 `--root`（預設 `~/manga`）。
+`generic` 只有 `ocr`（含偵測）、`translate`、`inpaint`、`render`，沒有 `detect`、`refine`、`upscale`、`colorize`。
+`--ep/--page` 與 `--image` 可互換，`--root` 改資料根目錄。
 
 ## 改一句話
 
 ```bash
-mtl text     --image page.png
-mtl set-text --image page.png --id 6 "新的譯文"
-mtl render   --image page.png
+mtl manga text     --image page.png
+mtl manga set-text --image page.png --id 6 "新的譯文"
+mtl manga render   --image page.png
 ```
-
-不需要重跑偵測、OCR 或修補，通常兩三秒。
-
-## 兩種 profile
-
-| profile | 適用 | 排版 |
-|---|---|---|
-| `manga`（預設） | 日文漫畫 | 直排＋氣泡 |
-| `generic` | 資訊圖、簡報、截圖（英／中） | 橫排 |
-
-```bash
-mtl run --image chart.png --profile generic
-```
-
-完整比較與選項表見 `reference/profiles.md`。
 
 ## 翻譯端點
 
 預設 `http://127.0.0.1:8888/v1`、模型 `model`：
 
 ```bash
-MTL_API_BASE=http://127.0.0.1:8888/v1 MTL_MODEL=model mtl run --image page.png
-
-來源語言預設依 profile 決定（`manga`→日文、`generic`→自動偵測），也可指定：
-
-```bash
-mtl run --image page.png --profile generic --source-lang en
-```
+MTL_API_BASE=http://127.0.0.1:8888/v1 MTL_MODEL=model mtl manga run --image page.png
 ```
 
-不想翻譯只跑排版：`mtl run --image page.png --skip-translate`（需要先有譯文）。
+來源語言：`manga` 預設日文、`generic` 預設自動偵測，可用 `--source-lang ja|en|auto` 覆寫。
+不翻譯只重排版：`--skip-translate`。
 
 ## 術語表
 
-作品特有隱語模型不會自己懂，給一份 YAML：
-
 ```bash
-mtl run --image page.png --glossary my-terms.yaml
+mtl manga run --image page.png --glossary my-terms.yaml
 ```
 
 ```yaml
@@ -125,40 +99,31 @@ Item:
     translation: "固定譯法"
 ```
 
-人名一律保留日文原文，這條已寫在 system prompt。
+人名一律保留日文原文，已寫在 system prompt。
 
-## 校對
+## 文字顏色
 
-```bash
-mtl qa
-```
+`ocr` 會把原圖文字顏色寫進 `regions.json` 的 `fg_colors`，`render` 沿用。
+深底白字會保留白色；`generic` 從框內偏暗像素取中位數。
 
-掃描外語字元、拉丁碎片、漏翻（日文照抄），有問題回傳非 0 並列出檔案與 id。
-
-## 排版
-
-- 直排自動分欄，欄序由右而左；`[BR]` 強制換欄
-- 有 `bubble.png` 時逐欄掃描氣泡寬度，字只會落在氣泡內
-- 沒有氣泡遮罩的方框會往內找白色內緣，並按框裁切
-- 框太小會縮字（最低 3px），寧可小也不溢出
-
-## 自我檢查
+## 校對與檢查
 
 ```bash
-mtl selftest
-# {"ok": true, "render_dark_ratio": 0.0399, "qa_foreign": true, "qa_clean": true}
+mtl qa          # 外語字元、拉丁碎片、漏翻；有問題回傳非 0
+mtl selftest    # 不需 GPU 的排版／校對驗證
 ```
 
-不需要 GPU 或模型。端到端檢查：`bash scripts/integration.sh ep03 007`。
+端到端：`bash scripts/integration.sh ep03 001`（`MTL_PROFILE=generic` 切模式）。
 
 ## 常見問題
 
 | 症狀 | 原因 | 處理 |
 |---|---|---|
-| 整頁沒翻 | 端點不通或格式錯 | 看 `mtl translate` 錯誤 |
-| 出現泰文／俄文 | 模型崩壞 | `mtl qa` 找出後 `set-text` 改掉 |
+| 0 個區塊 | 模式不對 | 漫畫用 `manga`，資訊圖用 `generic` |
+| 直排文字排成橫的 | 用到 `generic` | 換 `mtl manga` |
+| 整頁沒翻 | 端點不通或格式錯 | 看 `translate` 錯誤 |
+| 出現泰文／俄文 | 模型崩壞 | `mtl qa` 找出後 `set-text` |
 | 字太小 | 框太窄 | 縮短譯文，或先 `upscale` |
-| 找不到字型 | 沒裝 CJK 字型 | 設 `MTL_FONT` |
 
 ## 不要做的事
 
