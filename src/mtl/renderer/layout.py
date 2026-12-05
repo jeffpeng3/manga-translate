@@ -132,3 +132,103 @@ def draw_region(draw, r: Region, font_paths: list[str], min_size: int = 6, max_s
             draw.text((x0 + size * 0.1, cy), line, font=font, fill=r.color, anchor="lm",
                       stroke_width=stroke, stroke_fill=(255, 255, 255))
     return size
+
+
+def _column_span(mask, x: int, y0: int, y1: int):
+    """回傳某一欄在 [y0,y1) 內最長的連續可排範圍 (top, bottom)。"""
+    col = mask[y0:y1, x] > 0
+    best = None
+    start = None
+    for i, v in enumerate(col):
+        if v and start is None:
+            start = i
+        elif not v and start is not None:
+            if best is None or (i - start) > (best[1] - best[0]):
+                best = (y0 + start, y0 + i)
+            start = None
+    if start is not None:
+        if best is None or (len(col) - start) > (best[1] - best[0]):
+            best = (y0 + start, y1)
+    return best
+
+
+def _row_span(mask, y: int, x0: int, x1: int):
+    row = mask[y, x0:x1] > 0
+    best = None
+    start = None
+    for i, v in enumerate(row):
+        if v and start is None:
+            start = i
+        elif not v and start is not None:
+            if best is None or (i - start) > (best[1] - best[0]):
+                best = (x0 + start, x0 + i)
+            start = None
+    if start is not None:
+        if best is None or (len(row) - start) > (best[1] - best[0]):
+            best = (x0 + start, x1)
+    return best
+
+
+def plan_masked(mask, r: Region, size: int):
+    """依遮罩逐欄/逐列排字，回傳 (placements, all_placed)。
+
+    placements: [(x, y, ch)]，y 是字元中心；橫排時 x 是中心、y 是基線。
+    """
+    x0, y0, x1, y1 = r.box
+    placements = []
+    if r.direction == "v":
+        xs = list(range(x1 - size, x0 + size // 2, -size))
+        spans = [_column_span(mask, x, y0, y1) for x in xs]
+        spans = [sp for sp in spans if sp and (sp[1] - sp[0]) >= size]
+        seg_i, pos = 0, 0
+        for x, (top, bottom) in zip(xs, spans):
+            if seg_i >= len(r.segments):
+                break
+            cap = (bottom - top - size) // size
+            if cap <= 0:
+                continue
+            seg = r.segments[seg_i]
+            chunk = seg[pos : pos + cap]
+            for i, ch in enumerate(chunk):
+                placements.append((x, top + size + i * size, ch))
+            pos += len(chunk)
+            if pos >= len(seg):
+                seg_i += 1
+                pos = 0
+        return placements, seg_i >= len(r.segments)
+    ys = list(range(y0 + size, y1 - size // 2, size))
+    spans = [_row_span(mask, y, x0, x1) for y in ys]
+    spans = [sp for sp in spans if sp and (sp[1] - sp[0]) >= size]
+    seg_i, pos = 0, 0
+    for y, (left, right) in zip(ys, spans):
+        if seg_i >= len(r.segments):
+            break
+        cap = (right - left - size) // size
+        if cap <= 0:
+            continue
+        seg = r.segments[seg_i]
+        chunk = seg[pos : pos + cap]
+        for i, ch in enumerate(chunk):
+            placements.append((left + size + i * size, y, ch))
+        pos += len(chunk)
+        if pos >= len(seg):
+            seg_i += 1
+            pos = 0
+    return placements, seg_i >= len(r.segments)
+
+
+def fit_size_masked(mask, r: Region, max_size: int = 96) -> tuple[int, list, bool]:
+    best = (HARD_MIN_SIZE, [], False)
+    lo, hi = HARD_MIN_SIZE, max_size
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        placements, ok = plan_masked(mask, r, mid)
+        if ok:
+            best = (mid, placements, True)
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best[2]:
+        return best
+    placements, ok = plan_masked(mask, r, HARD_MIN_SIZE)
+    return HARD_MIN_SIZE, placements, ok

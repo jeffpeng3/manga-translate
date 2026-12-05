@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .layout import Region, draw_region
+from .layout import Region, draw_region, fit_size_masked, _load_font
 
 _FONT_CANDIDATES = [
     os.environ.get("MTL_FONT", ""),
@@ -185,11 +185,15 @@ def render_page(
     gray = np.array(img.convert("L"))
     full = img
     bubble = None
+    bubble_soft = None
     bm_path = Path(bubble_mask_path) if bubble_mask_path else Path(json_path).parent / "bubble.png"
     if bm_path.exists():
         bm = Image.open(bm_path).convert("L")
         if bm.size == img.size:
+            from PIL import ImageFilter
             bubble = np.array(bm)
+            # 侵蝕 2~3px，讓文字與氣泡邊線保持距離，避免被裁掉
+            bubble_soft = np.array(bm.filter(ImageFilter.MinFilter(7)))
     draw = ImageDraw.Draw(img)
     used = []
     for r in page.get("regions", []):
@@ -199,9 +203,11 @@ def render_page(
         box = _bbox(r.get("lines") or [])
         if scale != 1.0:
             box = tuple(int(v * scale) for v in box)  # type: ignore[assignment]
+        masked = False
         if bubble is not None:
             layout_box = mask_box(bubble, box)
-            if layout_box == box:
+            masked = layout_box != box
+            if not masked:
                 layout_box = trim_white(gray, box)
         else:
             layout_box = trim_white(gray, box)
@@ -217,13 +223,32 @@ def render_page(
         cap = max_size if est <= 0 else max(min_size, min(max_size, int(est * 2.4)))
         # 每個區塊畫在獨立圖層，只把框內的部分貼回，保證不會溢出框外
         layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        size = draw_region(ImageDraw.Draw(layer), region, fonts, min_size=min_size, max_size=cap)
+        if masked:
+            size, placements, ok = fit_size_masked(bubble_soft if bubble_soft is not None else bubble, region, max_size=cap)
+            if ok and placements:
+                font = _load_font(fonts, size)
+                stroke = max(0, int(size * region.stroke))
+                ld = ImageDraw.Draw(layer)
+                for gx, gy, ch in placements:
+                    ld.text((gx, gy), ch, font=font, fill=region.color, anchor="mm",
+                            stroke_width=stroke, stroke_fill=(255, 255, 255))
+            else:
+                size = draw_region(ImageDraw.Draw(layer), region, fonts, min_size=min_size, max_size=cap)
+                masked = False
+        else:
+            size = draw_region(ImageDraw.Draw(layer), region, fonts, min_size=min_size, max_size=cap)
         x0, y0, x1, y1 = layout_box
         x0 = max(0, min(x0, img.width)); y0 = max(0, min(y0, img.height))
         x1 = max(x0, min(x1, img.width)); y1 = max(y0, min(y1, img.height))
         if x1 > x0 and y1 > y0:
             crop = layer.crop((x0, y0, x1, y1))
-            img.paste(crop, (x0, y0), crop)
+            if masked:
+                from PIL import ImageChops
+                clip = Image.fromarray(bubble[y0:y1, x0:x1]).point(lambda v: 255 if v > 0 else 0).convert("L")
+                combined = ImageChops.multiply(crop.getchannel("A"), clip)
+                img.paste(crop.convert("RGB"), (x0, y0), combined)
+            else:
+                img.paste(crop, (x0, y0), crop)
         used.append({"box": layout_box, "size": size, "text": text})
 
     img.save(out_path)

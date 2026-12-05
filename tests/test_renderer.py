@@ -92,3 +92,28 @@ def test_trim_white_pulls_inside_border():
     gray[20:70, 89] = 0
     out = trim_white(gray, (12, 22, 88, 68))
     assert out[0] >= 11 and out[2] <= 89
+
+
+def test_masked_layout_stays_inside_mask():
+    import numpy as np
+    from mtl.renderer.layout import Region, fit_size_masked, plan_masked
+
+    mask = np.zeros((200, 120), dtype=np.uint8)
+    mask[20:180, 30:90] = 255  # 直條氣泡
+    r = Region(box=(30, 20, 90, 180), text="測試文字內容共八個字", direction="v")
+    size, placements, ok = fit_size_masked(mask, r, max_size=40)
+    assert ok, f"not placed at size {size}"
+    for gx, gy, ch in placements:
+        assert mask[gy, gx] > 0
+
+
+def test_masked_layout_clips_outside_mask():
+    import numpy as np
+    from mtl.renderer.layout import Region, plan_masked
+
+    mask = np.zeros((200, 120), dtype=np.uint8)
+    mask[20:180, 30:90] = 255
+    r = Region(box=(30, 20, 90, 180), text="一二三四五六七八九十", direction="v")
+    placements, _ = plan_masked(mask, r, 20)
+    assert placements
+    assert all(mask[y, x] > 0 for x, y, _ in placements)
