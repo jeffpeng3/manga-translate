@@ -44,7 +44,7 @@ def _color(region) -> tuple[int, int, int]:
     return (0, 0, 0)
 
 
-def _nearest_white(gray: np.ndarray, x: int, y: int, r: int = 12) -> tuple[int, int] | None:
+def _nearest_white(gray: np.ndarray, x: int, y: int, r: int = 45) -> tuple[int, int] | None:
     h, w = gray.shape
     for d in range(r + 1):
         for dy in range(-d, d + 1):
@@ -53,6 +53,30 @@ def _nearest_white(gray: np.ndarray, x: int, y: int, r: int = 12) -> tuple[int, 
                 if 0 <= nx < w and 0 <= ny < h and gray[ny, nx] >= 235:
                     return nx, ny
     return None
+
+
+def trim_white(gray: np.ndarray, box: tuple[int, int, int, int], limit: int = 12):
+    """把框的四邊往內縮，直到不再壓在深色邊線上（找白色內緣）。"""
+    x0, y0, x1, y1 = box
+
+    def dark_ratio_line(vals):
+        return float((vals < 160).mean()) if vals.size else 1.0
+
+    for _ in range(limit):
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            break
+        moved = False
+        if dark_ratio_line(gray[y0, x0:x1]) > 0.25:
+            y0 += 1; moved = True
+        if dark_ratio_line(gray[y1 - 1, x0:x1]) > 0.25:
+            y1 -= 1; moved = True
+        if dark_ratio_line(gray[y0:y1, x0]) > 0.25:
+            x0 += 1; moved = True
+        if dark_ratio_line(gray[y0:y1, x1 - 1]) > 0.25:
+            x1 -= 1; moved = True
+        if not moved:
+            break
+    return (x0, y0, x1, y1)
 
 
 def mask_box(mask: np.ndarray, box: tuple[int, int, int, int], pad: float = 0.25):
@@ -159,6 +183,7 @@ def render_page(
 
     img = Image.open(base_path).convert("RGB")
     gray = np.array(img.convert("L"))
+    full = img
     bubble = None
     bm_path = Path(bubble_mask_path) if bubble_mask_path else Path(json_path).parent / "bubble.png"
     if bm_path.exists():
@@ -176,10 +201,10 @@ def render_page(
             box = tuple(int(v * scale) for v in box)  # type: ignore[assignment]
         if bubble is not None:
             layout_box = mask_box(bubble, box)
-        elif use_bubble:
-            layout_box = bubble_box(gray, box)
+            if layout_box == box:
+                layout_box = trim_white(gray, box)
         else:
-            layout_box = box
+            layout_box = trim_white(gray, box)
         region = Region(
             box=layout_box,
             text=text,
@@ -190,7 +215,15 @@ def render_page(
         )
         est = float(r.get("font_size") or 0)
         cap = max_size if est <= 0 else max(min_size, min(max_size, int(est * 2.4)))
-        size = draw_region(draw, region, fonts, min_size=min_size, max_size=cap)
+        # 每個區塊畫在獨立圖層，只把框內的部分貼回，保證不會溢出框外
+        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        size = draw_region(ImageDraw.Draw(layer), region, fonts, min_size=min_size, max_size=cap)
+        x0, y0, x1, y1 = layout_box
+        x0 = max(0, min(x0, img.width)); y0 = max(0, min(y0, img.height))
+        x1 = max(x0, min(x1, img.width)); y1 = max(y0, min(y1, img.height))
+        if x1 > x0 and y1 > y0:
+            crop = layer.crop((x0, y0, x1, y1))
+            img.paste(crop, (x0, y0), crop)
         used.append({"box": layout_box, "size": size, "text": text})
 
     img.save(out_path)

@@ -79,3 +79,16 @@ def test_mask_box_falls_back_without_mask():
     mask = np.zeros((100, 100), dtype=np.uint8)
     box = (10, 10, 40, 40)
     assert mask_box(mask, box) == box
+
+
+def test_trim_white_pulls_inside_border():
+    import numpy as np
+    from mtl.renderer.api import trim_white
+
+    gray = np.full((100, 100), 255, dtype=np.uint8)
+    gray[20, 10:90] = 0
+    gray[70, 10:90] = 0
+    gray[20:70, 10] = 0
+    gray[20:70, 89] = 0
+    out = trim_white(gray, (12, 22, 88, 68))
+    assert out[0] >= 11 and out[2] <= 89

@@ -8,9 +8,12 @@
 from __future__ import annotations
 
 import math
+import logging
 from dataclasses import dataclass, field
 
 from PIL import ImageFont
+
+log = logging.getLogger(__name__)
 
 _TOP_RIGHT = set("、。，．,.")
 
@@ -53,19 +56,32 @@ def _layout(segments: list[str], size: int, box: tuple[int, int, int, int], dire
     return lines, len(lines) * size * spacing, h
 
 
+HARD_MIN_SIZE = 3
+
+
+def fits(r: Region, size: int) -> bool:
+    cols, need, limit = _layout(r.segments, size, r.box, r.direction, r.line_spacing)
+    return need <= limit and sum(len(c) for c in cols) == sum(len(x) for x in r.segments)
+
+
 def fit_size(r: Region, min_size: int = 6, max_size: int = 96) -> int:
-    lo, hi, best = min_size, max_size, min_size
+    """回傳能塞進框的最大字級；必要時降到 HARD_MIN_SIZE 以下，寧可小也不要溢出。"""
+    lo, hi, best = HARD_MIN_SIZE, max_size, HARD_MIN_SIZE
     while lo <= hi:
         mid = (lo + hi) // 2
         cols, need_a, limit_a = _layout(r.segments, mid, r.box, r.direction, r.line_spacing)
         total = sum(len(c) for c in cols)
         # 每個字都要放得進去，而且總欄寬/行高不能超過框
-        fits = need_a <= limit_a and total == sum(len(s) for s in r.segments)
-        if fits:
+        fits_here = need_a <= limit_a and total == sum(len(s) for s in r.segments)
+        if fits_here:
             best, lo = mid, mid + 1
         else:
             hi = mid - 1
     return best
+
+
+def overflows(r: Region, size: int) -> bool:
+    return not fits(r, size)
 
 
 def _load_font(paths: list[str], size: int) -> ImageFont.FreeTypeFont:
@@ -88,6 +104,8 @@ def _offset(ch: str, size: int, direction: str) -> tuple[int, int]:
 
 def draw_region(draw, r: Region, font_paths: list[str], min_size: int = 6, max_size: int = 96) -> int:
     size = fit_size(r, min_size=min_size, max_size=max_size)
+    if overflows(r, size):
+        log.warning("text still overflows box %s at size %d: %s", r.box, size, r.text[:20])
     font = _load_font(font_paths, size)
     x0, y0, x1, y1 = r.box
     w, h = x1 - x0, y1 - y0
