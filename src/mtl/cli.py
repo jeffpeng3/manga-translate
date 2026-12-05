@@ -109,6 +109,17 @@ def cmd_translate(args) -> int:
     return 0
 
 
+def cmd_refine(args) -> int:
+    from .steps.refine import refine_page
+
+    root = Path(args.root).expanduser()
+    img = root / "original" / args.ep / f"{args.page}.png"
+    work = root / "work" / args.ep / args.page
+    res = refine_page(img, work, iters=args.iters)
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
 def cmd_inpaint(args) -> int:
     import asyncio
     from .steps.inpaint import inpaint_page
@@ -266,6 +277,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
     p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
     p.set_defaults(func=cmd_translate)
+
+    p = sub.add_parser("refine", help="遮罩精煉（DenseCRF，需 crf extra）")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--iters", type=int, default=5)
+    p.set_defaults(func=cmd_refine)
 
     p = sub.add_parser("inpaint", help="修補（lama_large）")
     p.add_argument("--ep", required=True); p.add_argument("--page", required=True)

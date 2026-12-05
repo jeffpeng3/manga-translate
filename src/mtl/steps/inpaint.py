@@ -18,7 +18,8 @@ async def inpaint_page(image_path: Path, work_dir: Path, device: str = "cuda",
         raise FileNotFoundError(image_path)
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
-    mask_path = work_dir / "mask.png"
+    refined = work_dir / "mask_refined.png"
+    mask_path = refined if refined.exists() else work_dir / "mask.png"
     if not mask_path.exists():
         raise FileNotFoundError(f"mask not found: {mask_path} (先跑 detect)")
     mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)

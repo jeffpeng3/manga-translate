@@ -56,7 +56,8 @@ uv tool install --refresh --python 3.12 "mtl-manga[gpu,crf]"
 mtl detect    --ep ep18 --page 002   # 框 + 遮罩
 mtl ocr       --ep ep18 --page 002   # 文字
 mtl translate --ep ep18 --page 002   # 譯文
-mtl inpaint   --ep ep18 --page 002   # 修補底圖
+mtl refine    --ep ep18 --page 002   # 選配：DenseCRF 收斂遮罩（需 crf extra）
+mtl inpaint   --ep ep18 --page 002   # 修補底圖（有 mask_refined.png 會優先使用）
 mtl render    --ep ep18 --page 002   # 上字
 ```
 
@@ -98,6 +99,15 @@ uvx --python 3.12 --from mtl-manga mtl selftest
 ```
 
 不需要 GPU 或模型，驗證排版與校對邏輯。
+
+## 端到端整合測試
+
+```bash
+bash scripts/integration.sh ep18 002                 # 五階段（需 GPU 與翻譯端點）
+MTL_SKIP_TRANSLATE=1 bash scripts/integration.sh ep18 002   # 略過翻譯
+```
+
+沒有 CUDA 會回 exit 77 並印 `SKIP`。
 
 ## 校對
 
