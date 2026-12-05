@@ -27,3 +27,23 @@ def test_text_and_set_text(tmp_path, capsys):
 def test_set_text_bad_id(tmp_path):
     _make_page(tmp_path)
     assert main(["--root", str(tmp_path), "set-text", "--ep", "ep01", "--page", "001", "--id", "9", "x"]) == 2
+
+
+def test_import_old_translations(tmp_path):
+    import json
+    work = tmp_path / "work" / "ep01" / "001"
+    work.mkdir(parents=True)
+    (work / "regions.json").write_text(json.dumps({
+        "width": 100, "height": 100,
+        "regions": [{"lines": [[[10, 10], [40, 10], [40, 40], [10, 40]]], "text": "", "translation": ""}]
+    }, ensure_ascii=False), encoding="utf-8")
+    old = tmp_path / "original" / "ep01" / "manga_translator_work" / "json"
+    old.mkdir(parents=True)
+    (old / "001_translations.json").write_text(json.dumps({
+        "img": {"regions": [{"lines": [[[10, 10], [40, 10], [40, 40], [10, 40]]],
+                             "text": "テスト", "translation": "測試"}]}
+    }, ensure_ascii=False), encoding="utf-8")
+
+    assert main(["--root", str(tmp_path), "import", "--ep", "ep01", "--page", "001"]) == 0
+    data = json.loads((work / "regions.json").read_text())
+    assert data["regions"][0]["translation"] == "測試"

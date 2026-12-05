@@ -56,3 +56,26 @@ def test_br_forced_split(tmp_path):
     out = tmp_path / "out3.png"
     render_page(base, js, out)
     assert out.exists()
+
+
+def test_mask_box_expands_to_balloon():
+    import numpy as np
+    from mtl.renderer.api import mask_box
+
+    mask = np.zeros((300, 200), dtype=np.uint8)
+    mask[50:250, 40:160] = 255
+    box = (90, 100, 110, 140)
+    out = mask_box(mask, box)
+    assert out[0] < box[0] and out[1] < box[1]
+    assert out[2] > box[2] and out[3] > box[3]
+    # 內縮後不應超出氣泡本身
+    assert out[0] >= 40 and out[2] <= 160
+
+
+def test_mask_box_falls_back_without_mask():
+    import numpy as np
+    from mtl.renderer.api import mask_box
+
+    mask = np.zeros((100, 100), dtype=np.uint8)
+    box = (10, 10, 40, 40)
+    assert mask_box(mask, box) == box

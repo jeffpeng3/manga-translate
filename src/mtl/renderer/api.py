@@ -55,6 +55,51 @@ def _nearest_white(gray: np.ndarray, x: int, y: int, r: int = 12) -> tuple[int, 
     return None
 
 
+def mask_box(mask: np.ndarray, box: tuple[int, int, int, int], pad: float = 0.25):
+    """用偵測器的氣泡遮罩，找出框中心所屬的氣泡範圍。"""
+    h, w = mask.shape
+    x0, y0, x1, y1 = box
+    bw, bh = max(1, x1 - x0), max(1, y1 - y0)
+    cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+    ex0 = max(0, int(x0 - bw * pad)); ex1 = min(w, int(x1 + bw * pad))
+    ey0 = max(0, int(y0 - bh * pad)); ey1 = min(h, int(y1 + bh * pad))
+    # 中心可能落在字上（遮罩內是氣泡，字被挖掉），往外找最近的氣泡像素
+    start = None
+    for r in range(0, max(bw, bh // 2) + 1, 2):
+        for dy in range(-r, r + 1, 2):
+            for dx in range(-r, r + 1, 2):
+                nx, ny = cx + dx, cy + dy
+                if ex0 <= nx < ex1 and ey0 <= ny < ey1 and mask[ny, nx] > 0:
+                    start = (nx, ny); break
+            if start: break
+        if start: break
+    if not start:
+        return box
+    from collections import deque
+    seen = np.zeros_like(mask, dtype=bool)
+    dq = deque([start]); seen[start[1], start[0]] = True
+    xs, ys = [], []
+    while dq:
+        x, y = dq.popleft()
+        if not (ex0 <= x < ex1 and ey0 <= y < ey1) or mask[y, x] == 0:
+            continue
+        xs.append(x); ys.append(y)
+        for nx, ny in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)):
+            if 0 <= nx < w and 0 <= ny < h and not seen[ny, nx]:
+                seen[ny, nx] = True; dq.append((nx, ny))
+    if len(xs) < 200:
+        return box
+    nb = (min(xs), min(ys), max(xs), max(ys))
+    if nb[2] - nb[0] < bw * 0.6 or nb[3] - nb[1] < bh * 0.6:
+        return box
+    # 氣泡是圓角/橢圓，留一點內縮避免四個角落壓到邊線
+    inset_x = int((nb[2] - nb[0]) * 0.08)
+    inset_y = int((nb[3] - nb[1]) * 0.06)
+    if nb[2] - nb[0] - 2 * inset_x > bw * 0.5 and nb[3] - nb[1] - 2 * inset_y > bh * 0.5:
+        return (nb[0] + inset_x, nb[1] + inset_y, nb[2] - inset_x, nb[3] - inset_y)
+    return nb
+
+
 def bubble_box(gray: np.ndarray, box: tuple[int, int, int, int], pad: float = 0.35):
     """用白色連通區域估氣泡範圍；找不到或不合理就回原框。"""
     h, w = gray.shape
@@ -101,6 +146,7 @@ def render_page(
     fonts: list[str] | None = None,
     scale: float = 1.0,
     use_bubble: bool = False,
+    bubble_mask_path: str | Path | None = None,
     min_size: int = 8,
     max_size: int = 96,
 ) -> dict:
@@ -113,6 +159,12 @@ def render_page(
 
     img = Image.open(base_path).convert("RGB")
     gray = np.array(img.convert("L"))
+    bubble = None
+    bm_path = Path(bubble_mask_path) if bubble_mask_path else Path(json_path).parent / "bubble.png"
+    if bm_path.exists():
+        bm = Image.open(bm_path).convert("L")
+        if bm.size == img.size:
+            bubble = np.array(bm)
     draw = ImageDraw.Draw(img)
     used = []
     for r in page.get("regions", []):
@@ -122,7 +174,12 @@ def render_page(
         box = _bbox(r.get("lines") or [])
         if scale != 1.0:
             box = tuple(int(v * scale) for v in box)  # type: ignore[assignment]
-        layout_box = bubble_box(gray, box) if use_bubble else box
+        if bubble is not None:
+            layout_box = mask_box(bubble, box)
+        elif use_bubble:
+            layout_box = bubble_box(gray, box)
+        else:
+            layout_box = box
         region = Region(
             box=layout_box,
             text=text,

@@ -97,8 +97,10 @@ def draw_region(draw, r: Region, font_paths: list[str], min_size: int = 6, max_s
     if r.direction == "v":
         block_w = len(cols) * size * r.line_spacing
         start_x = x0 + (w - block_w) / 2 + size / 2
+        ncols = len(cols)
         for ci, seg in enumerate(cols):
-            cx = start_x + ci * size * r.line_spacing
+            # 直排由右而左：第一個 chunk 放最右欄
+            cx = start_x + (ncols - 1 - ci) * size * r.line_spacing
             for li, ch in enumerate(seg):
                 cy = y0 + size / 2 + li * size
                 dx, dy = _offset(ch, size, "v")

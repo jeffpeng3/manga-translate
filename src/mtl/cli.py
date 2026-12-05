@@ -147,6 +147,47 @@ def cmd_colorize(args) -> int:
     return 0
 
 
+def cmd_import(args) -> int:
+    """把舊版（fork 格式）的翻譯 JSON 併進 work/regions.json，用 IoU 對框。"""
+    import numpy as np
+
+    root = Path(args.root).expanduser()
+    work = root / "work" / args.ep / args.page
+    new_path = work / "regions.json"
+    old_path = Path(args.src).expanduser() if args.src else (
+        root / "original" / args.ep / "manga_translator_work" / "json" / f"{args.page}_translations.json")
+    data = json.loads(new_path.read_text())
+    old_data = json.loads(old_path.read_text())
+    old_page = old_data if "regions" in old_data else next(iter(old_data.values()))
+
+    def rect(r):
+        pts = np.asarray(r["lines"][0], dtype=float)
+        return (pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max())
+
+    old_regions = old_page.get("regions", [])
+    old_rects = [rect(r) for r in old_regions]
+    copied = 0
+    for r in data.get("regions", []):
+        rx = rect(r)
+        best, best_iou = None, 0.3
+        for o, orc in zip(old_regions, old_rects):
+            ix0, iy0 = max(rx[0], orc[0]), max(rx[1], orc[1])
+            ix1, iy1 = min(rx[2], orc[2]), min(rx[3], orc[3])
+            inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+            union = (rx[2]-rx[0])*(rx[3]-rx[1]) + (orc[2]-orc[0])*(orc[3]-orc[1]) - inter
+            iou = inter / union if union > 0 else 0.0
+            if iou > best_iou:
+                best, best_iou = o, iou
+        if best:
+            for k in ("text", "translation", "prob"):
+                if best.get(k):
+                    r[k] = best[k]
+            copied += 1
+    new_path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    print(json.dumps({"imported": copied, "regions": len(data.get("regions", []))}, ensure_ascii=False))
+    return 0
+
+
 def cmd_selftest(args) -> int:
     """不需要 GPU 與模型的最小驗證：排版 + 校對。"""
     import tempfile
@@ -202,6 +243,11 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("qa", help="掃描外語殘留與未翻譯")
     p.set_defaults(func=cmd_qa)
+
+    p = sub.add_parser("import", help="匯入舊版翻譯 JSON")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--src")
+    p.set_defaults(func=cmd_import)
 
     p = sub.add_parser("selftest", help="不需 GPU 的最小驗證")
     p.set_defaults(func=cmd_selftest)

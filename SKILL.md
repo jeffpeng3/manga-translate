@@ -107,6 +107,18 @@ mtl qa    # 掃描外語字元、拉丁碎片、漏翻（日文照抄）
 
 有問題會回傳非 0，輸出 JSON 列出檔案、id、問題類型。修完再 `qa` 一次。
 
+## 氣泡內縮
+
+`detect` 會輸出一份 `bubble.png` 氣泡遮罩，`render` 會用它把文字限制在氣泡內（含 8% 內縮）。沒有遮罩時退回文字框。
+
+## 匯入舊成果
+
+```bash
+mtl import --ep ep18 --page 002
+```
+
+把舊版 `manga_translator_work/json/*_translations.json` 的譯文，用框重疊率併進新的 `work/regions.json`。重跑 `detect` 不會蓋掉既有的 OCR 與譯文。
+
 ## 排版規則
 
 - 直排自動分欄，欄序由右而左；`[BR]` 視為強制換欄

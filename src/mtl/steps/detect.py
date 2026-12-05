@@ -34,10 +34,6 @@ async def detect_page(image_path: Path, out_dir: Path, device: str = "cuda",
 
     det = KoharuLayoutHighresDetector()
     await det.load(device)
-    # 這些旗標由 dispatch 層在 detect 前設定，load() 會重置，所以要在 load 之後設
-    det._pending_want_bubble_mask = True
-    det._pending_want_panels = True
-    det._pending_sfx_filter = False
 
     bgr = cv2.imread(str(image_path))
     if bgr is None:
@@ -47,11 +43,41 @@ async def detect_page(image_path: Path, out_dir: Path, device: str = "cuda",
     textlines, mask, _ = await det.detect(
         rgb, detect_size, text_threshold, box_threshold, unclip_ratio,
         verbose=False, min_box_area_ratio=0.0009,
+        want_bubble_mask=True, want_panels=True,
     )
     bubble = det.take_last_bubble_mask()
 
     out_dir.mkdir(parents=True, exist_ok=True)
     regions = [_quad_to_region(q) for q in textlines]
+
+    # 重跑偵測時保留既有的 OCR 與譯文（用 IoU 對回同一頁的舊框）
+    old_path = out_dir / "regions.json"
+    if old_path.exists():
+        try:
+            old = json.loads(old_path.read_text()).get("regions", [])
+        except Exception:
+            old = []
+
+        def _rect(r):
+            pts = np.asarray(r["lines"][0], dtype=float)
+            return (pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max())
+
+        old_rects = [_rect(r) for r in old]
+        for r in regions:
+            rx = _rect(r)
+            best, best_iou = None, 0.3
+            for o, orc in zip(old, old_rects):
+                ix0, iy0 = max(rx[0], orc[0]), max(rx[1], orc[1])
+                ix1, iy1 = min(rx[2], orc[2]), min(rx[3], orc[3])
+                inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+                union = (rx[2]-rx[0])*(rx[3]-rx[1]) + (orc[2]-orc[0])*(orc[3]-orc[1]) - inter
+                iou = inter / union if union > 0 else 0.0
+                if iou > best_iou:
+                    best, best_iou = o, iou
+            if best:
+                for k in ("text", "prob", "translation"):
+                    if best.get(k):
+                        r[k] = best[k]
     (out_dir / "regions.json").write_text(
         json.dumps({"width": rgb.shape[1], "height": rgb.shape[0], "regions": regions},
                    ensure_ascii=False, indent=2)
