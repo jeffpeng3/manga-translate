@@ -1,0 +1,10 @@
+# 作品術語表。original 比對日文原文，translation 是固定譯法。
+# 人名請保留日文原文，這條已寫在 system prompt，不用逐個列。
+Item:
+  - original: "本強"
+    translation: "硬要來真的"
+    description: "本番強要的簡稱，風俗業隱語"
+  - original: "本番"
+    translation: "來真的"
+  - original: "本指名"
+    translation: "指定指名"

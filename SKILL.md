@@ -1,0 +1,102 @@
+---
+name: manga-translate
+description: 把一整部漫畫逐頁翻譯成中文。用 koharu 偵測、hayai OCR、lama/flux 修補、HarfBuzz 排版，全程本機 GPU；翻譯走 OpenAI 相容端點（本機 vLLM 或任何相容服務）。當使用者要求批次翻譯漫畫、校對單頁文字、或重建已翻譯頁面時使用。
+---
+
+# manga-translate
+
+## 什麼時候用
+
+- 使用者要把一個資料夾裡的漫畫頁翻成中文
+- 已經翻過，但要改某一句、只重畫某一頁
+- 要檢查譯文裡有沒有外語殘留、漏翻
+
+## 前置
+
+```
+~/.cache/huggingface/manga-translate/    模型（自動下載）
+~/kurumi/original/epNN/NNN.png           原圖
+~/kurumi/work/epNN/NNN/                  中間產物
+~/kurumi/translated/epNN/NNN.png         成品
+```
+
+執行環境用 `uvx`，不需要先建 venv：
+
+```bash
+# 只做排版、校對（輕量）
+uvx --from mtl-manga mtl <command>
+
+# 需要模型的階段（偵測、OCR、修補、放大、上色）
+uvx --from "mtl-manga[gpu,crf]" mtl <command>
+```
+
+## 五個階段
+
+依序跑，每一步都落檔，可以單獨重跑：
+
+```bash
+mtl detect    --ep ep18 --page 002   # 框 + 遮罩
+mtl ocr       --ep ep18 --page 002   # 文字
+mtl translate --ep ep18 --page 002   # 譯文
+mtl inpaint   --ep ep18 --page 002   # 修補底圖
+mtl render    --ep ep18 --page 002   # 上字
+```
+
+跳過不需要的階段是常態。例如只換底圖、不動文字：
+
+```bash
+mtl render --ep ep18 --page 002
+```
+
+## 改一個字
+
+```bash
+mtl text     --ep ep18 --page 002
+mtl set-text --ep ep18 --page 002 --id 6 "新的譯文"
+mtl render   --ep ep18 --page 002
+```
+
+`set-text` 只寫 `work/.../regions.json`，`render` 只重畫，兩三秒。不要因為改一個字重跑 detect 或 translate。
+
+## 翻譯端點
+
+預設 `http://127.0.0.1:8888/v1`，模型名稱 `model`。要換：
+
+```bash
+MTL_API_BASE=http://127.0.0.1:8888/v1 MTL_MODEL=model mtl translate ...
+```
+
+關掉思考對品質與速度都有幫助，`translate` 已預設送 `chat_template_kwargs.enable_thinking=false`。
+
+## 術語表
+
+`reference/glossary.yaml`。人名一律保留日文原文，這條寫在 system prompt 裡；作品特有隱語（例如 `本強`＝本番強要）要自己補進術語表，模型不會自己懂。
+
+## 校對
+
+```bash
+mtl qa    # 掃描外語字元、拉丁碎片、漏翻（日文照抄）
+```
+
+有問題會回傳非 0，輸出 JSON 列出檔案、id、問題類型。修完再 `qa` 一次。
+
+## 排版規則
+
+- 直排自動分欄，欄序由右而左；`[BR]` 視為強制換欄
+- 字級用二分搜尋，選能塞進框的最大值
+- 框太小塞不下時會用最小字級硬塞，可能溢出；這時應該縮短譯文，而不是繼續縮字
+
+## 常見問題
+
+| 症狀 | 原因 | 處理 |
+|---|---|---|
+| 文字溢出框外 | 譯文比日文長，框不夠 | 縮短譯文；或先 `upscale` 再排 |
+| 整頁沒翻 | 端點不通或 JSON 格式錯 | 看 `mtl translate` 的錯誤訊息 |
+| 出現泰文／俄文 | 模型崩壞 | `mtl qa` 抓出來，改掉後 `render` |
+| 偵測漏掉密集小字 | 門檻太高 | 換頁面重跑，或調 `--detect-size` |
+
+## 不要做的事
+
+- 不要為了改一個字重跑整條管線
+- 不要直接改 `translated/*.png`
+- 不要把手動翻譯寫進 PNG，寫進 `regions.json`

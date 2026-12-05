@@ -1,0 +1,212 @@
+"""mtl 命令列入口。"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+VERSION = "0.1.0"
+
+
+def _page_json(root: Path, ep: str, page: str) -> Path:
+    new = root / "work" / ep / page / "regions.json"
+    if new.exists():
+        return new
+    return root / "original" / ep / "manga_translator_work" / "json" / f"{page}_translations.json"
+
+
+def _base_image(root: Path, ep: str, page: str) -> Path:
+    work = root / "work" / ep / page / "inpainted.png"
+    if work.exists():
+        return work
+    old = root / "original" / ep / "manga_translator_work" / "inpainted" / f"{page}_inpainted.png"
+    return old if old.exists() else root / "original" / ep / f"{page}.png"
+
+
+def cmd_render(args) -> int:
+    from .renderer.api import render_page
+
+    root = Path(args.root).expanduser()
+    js = Path(args.json) if args.json else _page_json(root, args.ep, args.page)
+    base = Path(args.base) if args.base else _base_image(root, args.ep, args.page)
+    out = Path(args.out) if args.out else root / "translated" / args.ep / f"{args.page}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    res = render_page(base, js, out, scale=args.scale, use_bubble=args.bubble,
+                      min_size=args.min_size, max_size=args.max_size)
+    print(f"{res['regions']} regions -> {out}")
+    return 0
+
+
+def cmd_text(args) -> int:
+    root = Path(args.root).expanduser()
+    path = _page_json(root, args.ep, args.page)
+    data = json.load(open(path))
+    page = data if "regions" in data else next(iter(data.values()))
+    for i, r in enumerate(page.get("regions", []), 1):
+        print(f"{i:>3} | {(r.get('text') or '')[:40]}  =>  {(r.get('translation') or '').replace('[BR]', '/')}")
+    return 0
+
+
+def cmd_set_text(args) -> int:
+    root = Path(args.root).expanduser()
+    path = _page_json(root, args.ep, args.page)
+    data = json.load(open(path))
+    page = data if "regions" in data else next(iter(data.values()))
+    regions = page.get("regions", [])
+    if not (1 <= args.id <= len(regions)):
+        print(f"id {args.id} out of range 1..{len(regions)}", file=sys.stderr)
+        return 2
+    regions[args.id - 1]["translation"] = args.text
+    regions[args.id - 1]["translation_raw"] = args.text
+    json.dump(data, open(path, "w"), ensure_ascii=False, indent=2)
+    print(f"{path.name} id={args.id} updated")
+    return 0
+
+
+def cmd_qa(args) -> int:
+    from .qa import scan_root
+
+    root = Path(args.root).expanduser()
+    report = scan_root(root / "original")
+    print(json.dumps(report, ensure_ascii=False, indent=1))
+    return 0 if not report["issues"] else 1
+
+
+def cmd_detect(args) -> int:
+    import asyncio
+    from .steps.detect import detect_page
+
+    root = Path(args.root).expanduser()
+    img = root / "original" / args.ep / f"{args.page}.png"
+    out = root / "work" / args.ep / args.page
+    res = asyncio.run(detect_page(img, out, device=args.device))
+    print(json.dumps({"regions": res["regions"], "out": str(out)}, ensure_ascii=False))
+    return 0
+
+
+def cmd_ocr(args) -> int:
+    import asyncio
+    from .steps.ocr import ocr_page
+
+    root = Path(args.root).expanduser()
+    img = root / "original" / args.ep / f"{args.page}.png"
+    work = root / "work" / args.ep / args.page
+    res = asyncio.run(ocr_page(img, work, device=args.device))
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+def cmd_translate(args) -> int:
+    import asyncio
+    from .steps.translate import translate_page
+
+    root = Path(args.root).expanduser()
+    work = root / "work" / args.ep / args.page
+    gl = Path(args.glossary).expanduser() if args.glossary else Path(__file__).resolve().parents[2] / "reference" / "glossary.yaml"
+    res = asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model))
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+def cmd_inpaint(args) -> int:
+    import asyncio
+    from .steps.inpaint import inpaint_page
+
+    root = Path(args.root).expanduser()
+    img = root / "original" / args.ep / f"{args.page}.png"
+    work = root / "work" / args.ep / args.page
+    res = asyncio.run(inpaint_page(img, work, device=args.device, size=args.size))
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+def cmd_upscale(args) -> int:
+    import asyncio
+    from .steps.upscale import upscale_page
+
+    root = Path(args.root).expanduser()
+    img = root / "original" / args.ep / f"{args.page}.png"
+    work = root / "work" / args.ep / args.page
+    res = asyncio.run(upscale_page(img, work, ratio=args.ratio, device=args.device))
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+def cmd_colorize(args) -> int:
+    import asyncio
+    from .steps.colorize import colorize_page
+
+    root = Path(args.root).expanduser()
+    src = root / "translated" / args.ep / f"{args.page}.png"
+    if not src.exists():
+        src = root / "original" / args.ep / f"{args.page}.png"
+    work = root / "work" / args.ep / args.page
+    res = asyncio.run(colorize_page(src, work, size=args.size, device=args.device))
+    print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="mtl", description=f"manga translate pipeline v{VERSION}")
+    ap.add_argument("--root", default="~/kurumi", help="資料根目錄（original / translated）")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("render", help="依翻譯 JSON 重新上字")
+    p.add_argument("--ep"); p.add_argument("--page")
+    p.add_argument("--base"); p.add_argument("--json"); p.add_argument("--out")
+    p.add_argument("--scale", type=float, default=1.0)
+    p.add_argument("--bubble", action="store_true")
+    p.add_argument("--min-size", type=int, default=8)
+    p.add_argument("--max-size", type=int, default=96)
+    p.set_defaults(func=cmd_render)
+
+    p = sub.add_parser("text", help="列出某頁的 id / 原文 / 譯文")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.set_defaults(func=cmd_text)
+
+    p = sub.add_parser("set-text", help="改某個區塊的譯文")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--id", type=int, required=True)
+    p.add_argument("text")
+    p.set_defaults(func=cmd_set_text)
+
+    p = sub.add_parser("qa", help="掃描外語殘留與未翻譯")
+    p.set_defaults(func=cmd_qa)
+
+    p = sub.add_parser("detect", help="偵測文字區塊（koharu）")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--device", default="cuda")
+    p.set_defaults(func=cmd_detect)
+
+    p = sub.add_parser("ocr", help="OCR（hayai）")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--device", default="cuda")
+    p.set_defaults(func=cmd_ocr)
+
+    p = sub.add_parser("translate", help="翻譯（OpenAI 相容端點）")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
+    p.set_defaults(func=cmd_translate)
+
+    p = sub.add_parser("inpaint", help="修補（lama_large）")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--device", default="cuda"); p.add_argument("--size", type=int, default=2048)
+    p.set_defaults(func=cmd_inpaint)
+
+    p = sub.add_parser("upscale", help="放大（MangaJaNai）")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--ratio", type=int, default=2); p.add_argument("--device", default="cuda")
+    p.set_defaults(func=cmd_upscale)
+
+    p = sub.add_parser("colorize", help="上色（mc2）")
+    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    p.add_argument("--size", type=int, default=2048); p.add_argument("--device", default="cuda")
+    p.set_defaults(func=cmd_colorize)
+
+    args = ap.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
