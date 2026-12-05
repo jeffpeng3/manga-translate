@@ -1,6 +1,6 @@
 [project]
 name = "mtl-manga"
-version = "0.1.10"
+version = "0.1.11"
 description = "Manga translation pipeline: detect / ocr / translate / inpaint / render (aarch64, GB10-friendly)"
 license = {text = "GPL-3.0"}
 authors = [{name = "Jeff"}]

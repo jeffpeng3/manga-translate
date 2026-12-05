@@ -10,6 +10,33 @@ VERSION = "0.1.0"
 
 
 
+def _iter_targets(root: Path, args):
+    """把 --image / --dir / --ep / --all 展開成 [(image, work, out)]。"""
+    if getattr(args, "image", None):
+        return [_paths(root, args)]
+    if getattr(args, "dir", None):
+        d = Path(args.dir).expanduser()
+        out = []
+        for f in sorted(d.iterdir()):
+            if f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
+                out.append((f, root / "work" / "_" / f.stem, root / "translated" / f"{f.stem}.png"))
+        return out
+    if getattr(args, "all", False):
+        eps = sorted(p for p in (root / "original").glob("ep*") if p.is_dir())
+    elif getattr(args, "ep", None):
+        eps = [root / "original" / args.ep]
+    else:
+        return [(_paths(root, args))]
+    targets = []
+    for ep_dir in eps:
+        pages = [args.page] if getattr(args, "page", None) else sorted(f.stem for f in ep_dir.glob("*.png"))
+        for page in pages:
+            img = ep_dir / f"{page}.png"
+            targets.append((img, root / "work" / ep_dir.name / page,
+                            root / "translated" / ep_dir.name / f"{page}.png"))
+    return targets
+
+
 def _add_input(p):
     p.add_argument("--ep")
     p.add_argument("--page")
@@ -224,6 +251,52 @@ def cmd_import(args) -> int:
     return 0
 
 
+
+def cmd_run(args) -> int:
+    """單頁為主的完整流程；也接受資料夾、單集、全部。"""
+    import asyncio
+
+    from .steps.detect import detect_page
+    from .steps.inpaint import inpaint_page
+    from .steps.ocr import ocr_page
+    from .steps.translate import translate_page
+
+    root = Path(args.root).expanduser()
+    targets = _iter_targets(root, args)
+    if not targets:
+        print("沒有符合的圖片", file=sys.stderr)
+        return 2
+
+    ok = fail = 0
+    for img, work, out in targets:
+        if not img.exists():
+            print(f"SKIP {img}（不存在）", file=sys.stderr)
+            fail += 1
+            continue
+        try:
+            r = asyncio.run(detect_page(img, work, device=args.device))
+            asyncio.run(ocr_page(img, work, device=args.device))
+            if not args.skip_translate:
+                gl = Path(args.glossary).expanduser() if args.glossary else None
+                asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model))
+            if args.refine:
+                from .steps.refine import refine_page
+                refine_page(img, work)
+            asyncio.run(inpaint_page(img, work, device=args.device, size=args.inpaint_size))
+            from .renderer.api import render_page
+            out.parent.mkdir(parents=True, exist_ok=True)
+            res = render_page(work / "inpainted.png" if (work / "inpainted.png").exists() else img,
+                              work / "regions.json", out)
+            ok += 1
+            print(f"OK {img.name} regions={r['regions']} -> {out}")
+        except Exception as exc:  # noqa: BLE001
+            fail += 1
+            print(f"FAIL {img}: {exc}", file=sys.stderr)
+
+    print(json.dumps({"ok": ok, "failed": fail}, ensure_ascii=False))
+    return 0 if fail == 0 else 1
+
+
 def cmd_selftest(args) -> int:
     """不需要 GPU 與模型的最小驗證：排版 + 校對。"""
     import tempfile
@@ -287,6 +360,17 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("selftest", help="不需 GPU 的最小驗證")
     p.set_defaults(func=cmd_selftest)
+
+    p = sub.add_parser("run", help="單頁完整流程（也可跑資料夾/單集/全部）")
+    p.add_argument("--image"); p.add_argument("--dir")
+    p.add_argument("--ep"); p.add_argument("--page")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--skip-translate", action="store_true")
+    p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
+    p.add_argument("--refine", action="store_true")
+    p.add_argument("--inpaint-size", type=int, default=2048)
+    p.add_argument("--device", default="cuda")
+    p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("detect", help="偵測文字區塊（koharu）")
     _add_input(p)

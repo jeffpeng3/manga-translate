@@ -65,3 +65,24 @@ def test_single_image_text_and_set(tmp_path, capsys):
     assert main(["--root", str(tmp_path), "set-text", "--image", str(img), "--id", "1", "換掉"]) == 0
     data = json.loads((work / "regions.json").read_text())
     assert data["regions"][0]["translation"] == "換掉"
+
+
+def test_iter_targets_modes(tmp_path):
+    from mtl.cli import _iter_targets
+    import argparse
+
+    (tmp_path / "original" / "ep01").mkdir(parents=True)
+    (tmp_path / "original" / "ep02").mkdir(parents=True)
+    for ep in ("ep01", "ep02"):
+        (tmp_path / "original" / ep / "001.png").write_bytes(b"")
+        (tmp_path / "original" / ep / "002.png").write_bytes(b"")
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    (inbox / "a.png").write_bytes(b"")
+    (inbox / "b.jpg").write_bytes(b"")
+
+    ns = lambda **kw: argparse.Namespace(**kw)
+    assert len(_iter_targets(tmp_path, ns(image=str(inbox / "a.png")))) == 1
+    assert len(_iter_targets(tmp_path, ns(dir=str(inbox)))) == 2
+    assert len(_iter_targets(tmp_path, ns(ep="ep01", page=None))) == 2
+    assert len(_iter_targets(tmp_path, ns(all=True, page=None))) == 4
