@@ -37,6 +37,12 @@ async def ocr_page(image_path: Path, work_dir: Path, device: str = "cuda") -> di
         text = getattr(q, "text", "") or ""
         r["text"] = text
         r["prob"] = float(getattr(q, "prob", 1.0) or 1.0)
+        fg = getattr(q, "fg_colors", None)
+        bg = getattr(q, "bg_colors", None)
+        if fg is not None:
+            r["fg_colors"] = [int(v) for v in fg]
+        if bg is not None:
+            r["bg_colors"] = [int(v) for v in bg]
         if getattr(q, "direction", None):
             r["direction"] = q.direction
 

@@ -19,6 +19,24 @@ def _box_to_quad(box) -> list[list[int]]:
     return [[int(x0), int(y0)], [int(x1), int(y0)], [int(x1), int(y1)], [int(x0), int(y1)]]
 
 
+def _sample_text_color(img: np.ndarray, quad: list[list[int]]) -> list[int]:
+    """取框內偏暗的前 25% 像素中位數，當作文字顏色。"""
+    x0, y0 = quad[0]
+    x1, y1 = quad[2]
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(img.shape[1], x1), min(img.shape[0], y1)
+    if x1 <= x0 or y1 <= y0:
+        return [0, 0, 0]
+    crop = img[y0:y1, x0:x1].reshape(-1, 3).astype(np.float32)
+    lum = crop.mean(axis=1)
+    thr = np.quantile(lum, 0.25)
+    dark = crop[lum <= thr]
+    if len(dark) == 0:
+        return [0, 0, 0]
+    med = np.median(dark, axis=0)
+    return [int(v) for v in med]
+
+
 def detect_and_ocr(image_path: Path, work_dir: Path) -> dict:
     try:
         from rapidocr_onnxruntime import RapidOCR
@@ -49,6 +67,7 @@ def detect_and_ocr(image_path: Path, work_dir: Path) -> dict:
             "direction": "h",
             "font_size": float(max(8, int(h * 0.62))),
             "prob": float(score or 1.0),
+            "fg_colors": _sample_text_color(img, quad),
         })
         pts = np.asarray(quad, dtype=np.int32)
         pad = max(2, int(h * 0.12))

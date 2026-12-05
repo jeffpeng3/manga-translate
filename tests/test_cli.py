@@ -98,3 +98,12 @@ def test_detect_lang():
     from mtl.steps.translate import _detect_lang
     assert _detect_lang(["This is an English sentence about models."]) == "en"
     assert _detect_lang(["これは日本語の文章です。"]) == "ja"
+
+
+def test_run_help_mentions_paths(capsys):
+    try:
+        main(["run", "--help"])
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    assert "translated/ep03" in out and "<root>/work/" in out

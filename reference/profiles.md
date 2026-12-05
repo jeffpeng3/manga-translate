@@ -21,6 +21,11 @@ mtl run --image chart.png --profile generic # generic
 | 中日文簡報 | 可能漏抓小字 | 抓得到，但直排排版不適用 |
 | 掃描文件 | 不建議 | 可用，速度較慢（CPU ONNX） |
 
+## 文字顏色
+
+`ocr` 會把原圖的文字顏色寫進 `regions.json` 的 `fg_colors`（OCR 模型的顏色估計）。
+`generic` 則是從框內偏暗像素取中位數。`render` 會沿用這個顏色，白字配深底也會保留白色。
+
 ## 其他選項
 
 | 選項 | 預設 | 作用 |
@@ -32,7 +37,16 @@ mtl run --image chart.png --profile generic # generic
 | `--inpaint-size` | 2048 | 修補解析度；越小越快、越模糊 |
 | `--device` | cuda | `cpu` 可跑，但很慢 |
 | `--skip-translate` | 關 | 只重排版，使用既有譯文 |
-| `--root` | `~/manga` | 資料根目錄 |
+| `--root` | `~/manga` | 資料根目錄；`original/`、`work/`、`translated/` 都在其下 |
+
+## 輸出路徑
+
+| 輸入 | 成品 |
+|---|---|
+| `--image a.png` | `<root>/translated/a.png` |
+| `--dir inbox/` | `<root>/translated/<檔名>.png` |
+| `--ep ep03` | `<root>/translated/ep03/<page>.png` |
+| `--all` | `<root>/translated/ep*/<page>.png` |
 
 ## 什麼時候用哪個
 

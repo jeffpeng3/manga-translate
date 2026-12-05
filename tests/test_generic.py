@@ -26,3 +26,13 @@ def test_generic_detect_and_ocr(tmp_path):
     data = json.loads((work / "regions.json").read_text())
     joined = " ".join(r["text"] for r in data["regions"])
     assert "Hello" in joined or "World" in joined
+
+
+def test_sample_text_color_red():
+    import numpy as np
+    from mtl.steps.generic import _sample_text_color
+
+    img = np.full((60, 200, 3), 255, dtype=np.uint8)
+    img[20:40, 20:180] = (200, 10, 10)  # 紅字
+    color = _sample_text_color(img, [[20, 20], [180, 20], [180, 40], [20, 40]])
+    assert color[0] > 120 and color[1] < 80 and color[2] < 80

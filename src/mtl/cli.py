@@ -334,7 +334,8 @@ def cmd_selftest(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mtl", description=f"manga translate pipeline v{VERSION}")
-    ap.add_argument("--root", default="~/manga", help="資料根目錄（original / translated）")
+    ap.add_argument("--root", default="~/manga",
+                    help="資料根目錄（預設 ~/manga）。結構：original/epNN/NNN.png、work/、translated/")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("render", help="依翻譯 JSON 重新上字")
@@ -367,33 +368,53 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("selftest", help="不需 GPU 的最小驗證")
     p.set_defaults(func=cmd_selftest)
 
-    p = sub.add_parser("run", help="單頁完整流程（也可跑資料夾/單集/全部）")
-    p.add_argument("--image"); p.add_argument("--dir")
-    p.add_argument("--ep"); p.add_argument("--page")
-    p.add_argument("--all", action="store_true")
-    p.add_argument("--skip-translate", action="store_true")
-    p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
-    p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None)
-    p.add_argument("--refine", action="store_true")
+    p = sub.add_parser(
+        "run",
+        help="完整流程（單頁／資料夾／單集／全部）",
+        epilog=(
+            "輸出位置：\n"
+            "  --image a.png      -> <root>/translated/a.png\n"
+            "  --dir inbox/       -> <root>/translated/<檔名>.png\n"
+            "  --ep ep03          -> <root>/translated/ep03/<page>.png\n"
+            "  --all              -> <root>/translated/ep*/<page>.png\n"
+            "中間產物一律在 <root>/work/ 下。"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("--image", help="單張圖片；輸出 <root>/translated/<檔名>.png")
+    p.add_argument("--dir", help="資料夾內所有圖片；各自輸出到 <root>/translated/<檔名>.png")
+    p.add_argument("--ep", help="集數資料夾名稱，讀 <root>/original/<ep>/*.png；輸出 <root>/translated/<ep>/")
+    p.add_argument("--page", help="頁面檔名（不含副檔名），配合 --ep 只跑一頁")
+    p.add_argument("--all", action="store_true", help="跑 <root>/original/ep*/ 全部集數")
+    p.add_argument("--skip-translate", action="store_true", help="跳過翻譯，用既有譯文重排版")
+    p.add_argument("--glossary", help="術語表 YAML")
+    p.add_argument("--base", help="翻譯端點（預設 MTL_API_BASE 或 127.0.0.1:8888/v1）")
+    p.add_argument("--model", help="模型名稱（預設 MTL_MODEL 或 model）")
+    p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None,
+                   help="來源語言；manga 預設 ja、generic 預設 auto")
+    p.add_argument("--refine", action="store_true", help="DenseCRF 精煉遮罩（需 crf extra）")
     p.add_argument("--profile", choices=["manga", "generic"], default="manga")
-    p.add_argument("--inpaint-size", type=int, default=2048)
-    p.add_argument("--device", default="cuda")
+    p.add_argument("--inpaint-size", type=int, default=2048, help="修補解析度，越小越快越模糊")
+    p.add_argument("--device", default="cuda", help="cuda 或 cpu")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("detect", help="偵測文字區塊（koharu）")
     _add_input(p)
-    p.add_argument("--device", default="cuda")
+    p.add_argument("--device", default="cuda", help="cuda 或 cpu")
     p.set_defaults(func=cmd_detect)
 
     p = sub.add_parser("ocr", help="OCR（hayai）")
     _add_input(p)
-    p.add_argument("--device", default="cuda")
+    p.add_argument("--device", default="cuda", help="cuda 或 cpu")
     p.set_defaults(func=cmd_ocr)
 
     p = sub.add_parser("translate", help="翻譯（OpenAI 相容端點）")
     _add_input(p)
-    p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
-    p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None)
+    p.add_argument("--glossary", help="術語表 YAML")
+    p.add_argument("--base", help="翻譯端點（預設 MTL_API_BASE 或 127.0.0.1:8888/v1）")
+    p.add_argument("--model", help="模型名稱（預設 MTL_MODEL 或 model）")
+    p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None,
+                   help="來源語言；manga 預設 ja、generic 預設 auto")
     p.set_defaults(func=cmd_translate)
 
     p = sub.add_parser("refine", help="遮罩精煉（DenseCRF，需 crf extra）")
@@ -403,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("inpaint", help="修補（lama_large）")
     _add_input(p)
-    p.add_argument("--device", default="cuda"); p.add_argument("--size", type=int, default=2048)
+    p.add_argument("--device", default="cuda", help="cuda 或 cpu"); p.add_argument("--size", type=int, default=2048)
     p.set_defaults(func=cmd_inpaint)
 
     p = sub.add_parser("upscale", help="放大（MangaJaNai）")

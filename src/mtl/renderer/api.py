@@ -36,9 +36,14 @@ def _bbox(lines) -> tuple[int, int, int, int]:
 
 def _color(region) -> tuple[int, int, int]:
     fg = region.get("fg_colors")
+    bg = region.get("bg_colors")
     if isinstance(fg, (list, tuple)) and len(fg) >= 3:
         vals = [max(0, min(255, int(v))) for v in fg[:3]]
-        if sum(vals) > 240:
+        bright = sum(vals)
+        bg_vals = [int(v) for v in bg[:3]] if isinstance(bg, (list, tuple)) and len(bg) >= 3 else None
+        if bright > 700 and bg_vals and sum(bg_vals) < 300:
+            return tuple(vals)  # 深底白字
+        if bright > 700:
             return (0, 0, 0)
         return tuple(vals)  # type: ignore[return-value]
     return (0, 0, 0)
