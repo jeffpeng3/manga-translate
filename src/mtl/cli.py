@@ -274,11 +274,17 @@ def cmd_run(args) -> int:
             fail += 1
             continue
         try:
-            r = asyncio.run(detect_page(img, work, device=args.device))
-            asyncio.run(ocr_page(img, work, device=args.device))
+            if getattr(args, "profile", "manga") == "generic":
+                from .steps.generic import detect_and_ocr
+                r = detect_and_ocr(img, work)
+            else:
+                r = asyncio.run(detect_page(img, work, device=args.device))
+                asyncio.run(ocr_page(img, work, device=args.device))
             if not args.skip_translate:
                 gl = Path(args.glossary).expanduser() if args.glossary else None
-                asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model))
+                src = args.source_lang or ("auto" if getattr(args, "profile", "manga") == "generic" else "ja")
+                asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model,
+                                           source_lang=src))
             if args.refine:
                 from .steps.refine import refine_page
                 refine_page(img, work)
@@ -367,7 +373,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--all", action="store_true")
     p.add_argument("--skip-translate", action="store_true")
     p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
+    p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None)
     p.add_argument("--refine", action="store_true")
+    p.add_argument("--profile", choices=["manga", "generic"], default="manga")
     p.add_argument("--inpaint-size", type=int, default=2048)
     p.add_argument("--device", default="cuda")
     p.set_defaults(func=cmd_run)
@@ -385,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("translate", help="翻譯（OpenAI 相容端點）")
     _add_input(p)
     p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
+    p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None)
     p.set_defaults(func=cmd_translate)
 
     p = sub.add_parser("refine", help="遮罩精煉（DenseCRF，需 crf extra）")

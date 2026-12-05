@@ -1,0 +1,63 @@
+"""通用圖片的偵測＋OCR：RapidOCR（PP-OCR 系列 ONNX，CPU）。
+
+不是漫畫專用：適合資訊圖、簡報、截圖這類橫排文字。
+輸出與漫畫流程相同的 regions.json（direction 固定為 h），並由框產生遮罩。
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+
+def _box_to_quad(box) -> list[list[int]]:
+    pts = np.asarray(box, dtype=float)
+    x0, y0 = pts[:, 0].min(), pts[:, 1].min()
+    x1, y1 = pts[:, 0].max(), pts[:, 1].max()
+    return [[int(x0), int(y0)], [int(x1), int(y0)], [int(x1), int(y1)], [int(x0), int(y1)]]
+
+
+def detect_and_ocr(image_path: Path, work_dir: Path) -> dict:
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+    except ImportError as exc:
+        raise RuntimeError(
+            "rapidocr not installed; install the generic extra: "
+            "uv tool install --python 3.12 'mtl-manga[generic]'"
+        ) from exc
+
+    img = cv2.imread(str(image_path))
+    if img is None:
+        raise FileNotFoundError(image_path)
+
+    engine = RapidOCR()
+    result, _ = engine(str(image_path))
+    regions = []
+    mask = np.zeros(img.shape[:2], dtype=np.uint8)
+
+    for box, text, score in (result or []):
+        text = (text or "").strip()
+        if not text:
+            continue
+        quad = _box_to_quad(box)
+        h = quad[2][1] - quad[0][1]
+        regions.append({
+            "lines": [quad],
+            "text": text,
+            "direction": "h",
+            "font_size": float(max(8, int(h * 0.62))),
+            "prob": float(score or 1.0),
+        })
+        pts = np.asarray(quad, dtype=np.int32)
+        pad = max(2, int(h * 0.12))
+        cv2.rectangle(mask, (pts[:, 0].min() - pad, pts[:, 1].min() - pad),
+                      (pts[:, 0].max() + pad, pts[:, 1].max() + pad), 255, -1)
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "regions.json").write_text(json.dumps(
+        {"width": img.shape[1], "height": img.shape[0], "regions": regions},
+        ensure_ascii=False, indent=2))
+    cv2.imwrite(str(work_dir / "mask.png"), mask)
+    return {"regions": len(regions), "mask_px": int((mask > 0).sum())}

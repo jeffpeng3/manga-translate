@@ -1,6 +1,6 @@
 [project]
 name = "mtl-manga"
-version = "0.1.11"
+version = "0.1.12"
 description = "Manga translation pipeline: detect / ocr / translate / inpaint / render (aarch64, GB10-friendly)"
 license = {text = "GPL-3.0"}
 authors = [{name = "Jeff"}]
@@ -43,6 +43,7 @@ gpu = [
 flux = ["diffusers>=0.38", "gguf>=0.10", "accelerate>=1.0"]
 # pydensecrf 在 PyPI 沒有可安裝版本，改用重新打包的 crf-reborn
 crf = ["crf-reborn>=1.0.1"]
+generic = ["rapidocr-onnxruntime>=1.4"]
 
 [project.scripts]
 mtl = "mtl.cli:main"

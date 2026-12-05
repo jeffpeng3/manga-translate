@@ -1,0 +1,42 @@
+# 設定檔（profile）
+
+兩種處理方式，差在偵測器、OCR 與排版。
+
+| profile | 偵測 | OCR | 排版 | 適用 |
+|---|---|---|---|---|
+| `manga`（預設） | koharu-layout-highres（RF-DETR） | hayai-ocr v2.7 | 直排＋氣泡內縮 | 日文漫畫、同人誌 |
+| `generic` | RapidOCR（PP-OCR 系列 ONNX） | RapidOCR | 橫排 | 資訊圖、簡報、截圖、英文海報 |
+
+```bash
+mtl run --image page.png                    # manga
+mtl run --image chart.png --profile generic # generic
+```
+
+## 效果差異
+
+| 圖片類型 | `manga` | `generic` |
+|---|---|---|
+| 日文漫畫對白 | 正確抓氣泡、直排、擬聲詞過濾 | 抓得到字但直排會排錯，模型也讀不了手寫體 |
+| 英文資訊圖 | 0 區塊（模型沒學過 UI 字） | 60+ 區塊，文字可讀，翻譯正確 |
+| 中日文簡報 | 可能漏抓小字 | 抓得到，但直排排版不適用 |
+| 掃描文件 | 不建議 | 可用，速度較慢（CPU ONNX） |
+
+## 其他選項
+
+| 選項 | 預設 | 作用 |
+|---|---|---|
+| `--profile` | `manga` | 切換偵測／OCR／排版策略 |
+| `--source-lang` | 依 profile（manga→ja、generic→auto） | 翻譯 prompt；`auto` 用語言偵測 |
+| `--glossary` | 無 | 自帶術語表，固定譯法 |
+| `--refine` | 關 | DenseCRF 收斂遮罩，字形邊緣更貼 |
+| `--inpaint-size` | 2048 | 修補解析度；越小越快、越模糊 |
+| `--device` | cuda | `cpu` 可跑，但很慢 |
+| `--skip-translate` | 關 | 只重排版，使用既有譯文 |
+| `--root` | `~/manga` | 資料根目錄 |
+
+## 什麼時候用哪個
+
+- 日文漫畫、有氣泡與直排 → `manga`
+- 英文或中文的資訊圖、簡報、社群截圖 → `generic`
+- 混合（例如日文漫畫裡的英文標註）→ 先用 `manga` 跑主體，個別頁再切 `generic`
+- 不確定 → 先 `mtl ocr --profile generic` 看抓到幾個區塊，0 就是模型不對口，換 profile

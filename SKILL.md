@@ -82,12 +82,31 @@ mtl render   --image page.png
 
 不需要重跑偵測、OCR 或修補，通常兩三秒。
 
+## 兩種 profile
+
+| profile | 適用 | 排版 |
+|---|---|---|
+| `manga`（預設） | 日文漫畫 | 直排＋氣泡 |
+| `generic` | 資訊圖、簡報、截圖（英／中） | 橫排 |
+
+```bash
+mtl run --image chart.png --profile generic
+```
+
+完整比較與選項表見 `reference/profiles.md`。
+
 ## 翻譯端點
 
 預設 `http://127.0.0.1:8888/v1`、模型 `model`：
 
 ```bash
 MTL_API_BASE=http://127.0.0.1:8888/v1 MTL_MODEL=model mtl run --image page.png
+
+來源語言預設依 profile 決定（`manga`→日文、`generic`→自動偵測），也可指定：
+
+```bash
+mtl run --image page.png --profile generic --source-lang en
+```
 ```
 
 不想翻譯只跑排版：`mtl run --image page.png --skip-translate`（需要先有譯文）。

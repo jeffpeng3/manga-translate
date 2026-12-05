@@ -86,3 +86,15 @@ def test_iter_targets_modes(tmp_path):
     assert len(_iter_targets(tmp_path, ns(dir=str(inbox)))) == 2
     assert len(_iter_targets(tmp_path, ns(ep="ep01", page=None))) == 2
     assert len(_iter_targets(tmp_path, ns(all=True, page=None))) == 4
+
+
+def test_box_to_quad():
+    from mtl.steps.generic import _box_to_quad
+    q = _box_to_quad([[10, 20], [50, 18], [52, 40], [12, 42]])
+    assert q == [[10, 18], [52, 18], [52, 42], [10, 42]]
+
+
+def test_detect_lang():
+    from mtl.steps.translate import _detect_lang
+    assert _detect_lang(["This is an English sentence about models."]) == "en"
+    assert _detect_lang(["これは日本語の文章です。"]) == "ja"

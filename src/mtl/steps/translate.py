@@ -15,12 +15,18 @@ DEFAULT_BASE = "http://127.0.0.1:8888/v1"
 DEFAULT_MODEL = "model"
 DEFAULT_KEY = "sk-local"
 
-SYSTEM = """你是日文漫畫翻譯。把每一條日文翻成自然的繁體中文（台灣用語）。
+SYSTEM_JA = """你是日文漫畫翻譯。把每一條日文翻成自然的繁體中文（台灣用語）。
 規則：
 1. 人名、地名保留日文原文，不要翻譯或音譯。
 2. 數字、貨幣、百分比照原樣。
 3. 不要保留日文假名（人名除外）。
 4. 只輸出 JSON 陣列，每項格式 {"id": 編號, "translation": "譯文"}，不要任何解釋。"""
+
+SYSTEM_EN = """你是翻譯。把每一條英文翻成自然的繁體中文（台灣用語）。
+規則：
+1. 專有名詞、產品名、模型名稱保留英文原文。
+2. 數字、單位、百分比照原樣。
+3. 只輸出 JSON 陣列，每項格式 {"id": 編號, "translation": "譯文"}，不要任何解釋。"""
 
 
 def _glossary_block(path: Path | None) -> str:
@@ -66,9 +72,19 @@ def _parse(text: str, ids: set[int]) -> dict[int, str]:
     return out
 
 
+def _detect_lang(texts: list[str]) -> str:
+    try:
+        import py3langid as langid
+        code, _ = langid.classify("\n".join(texts)[:2000])
+        return "en" if code == "en" else "ja"
+    except Exception:
+        return "ja"
+
+
 async def translate_page(work_dir: Path, glossary: Path | None = None,
                          base: str | None = None, model: str | None = None,
-                         key: str | None = None, attempts: int = 3) -> dict:
+                         key: str | None = None, attempts: int = 3,
+                         source_lang: str = "ja") -> dict:
     data = json.loads((work_dir / "regions.json").read_text())
     items, ids = [], set()
     for i, r in enumerate(data["regions"], 1):
@@ -84,7 +100,9 @@ async def translate_page(work_dir: Path, glossary: Path | None = None,
     model = model or os.getenv("MTL_MODEL", DEFAULT_MODEL)
     key = key or os.getenv("MTL_API_KEY", DEFAULT_KEY)
 
-    system = SYSTEM
+    if source_lang == "auto":
+        source_lang = _detect_lang([it["text"] for it in items])
+    system = SYSTEM_EN if source_lang == "en" else SYSTEM_JA
     gl = _glossary_block(glossary)
     if gl:
         system += "\n\n" + gl
