@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from mtl.cli import main
@@ -47,3 +48,20 @@ def test_import_old_translations(tmp_path):
     assert main(["--root", str(tmp_path), "import", "--ep", "ep01", "--page", "001"]) == 0
     data = json.loads((work / "regions.json").read_text())
     assert data["regions"][0]["translation"] == "測試"
+
+
+def test_single_image_text_and_set(tmp_path, capsys):
+    img = tmp_path / "page.png"
+    img.write_bytes(b"")
+    work = tmp_path / "work" / "_" / "page"
+    work.mkdir(parents=True)
+    (work / "regions.json").write_text(json.dumps({
+        "width": 10, "height": 10,
+        "regions": [{"lines": [[[0, 0], [1, 0], [1, 1], [0, 1]]], "text": "テスト", "translation": "測試"}]
+    }, ensure_ascii=False), encoding="utf-8")
+
+    assert main(["--root", str(tmp_path), "text", "--image", str(img)]) == 0
+    assert "測試" in capsys.readouterr().out
+    assert main(["--root", str(tmp_path), "set-text", "--image", str(img), "--id", "1", "換掉"]) == 0
+    data = json.loads((work / "regions.json").read_text())
+    assert data["regions"][0]["translation"] == "換掉"

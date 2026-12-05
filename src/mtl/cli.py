@@ -9,6 +9,28 @@ from pathlib import Path
 VERSION = "0.1.0"
 
 
+
+def _add_input(p):
+    p.add_argument("--ep")
+    p.add_argument("--page")
+    p.add_argument("--image", help="單張圖片路徑（取代 --ep/--page）")
+
+
+def _paths(root: Path, args):
+    """回傳 (原圖, work 目錄, 預設輸出)。支援 ep/page 與單張圖片兩種輸入。"""
+    image = getattr(args, "image", None)
+    if image:
+        img = Path(image).expanduser()
+        key = img.stem
+        return img, root / "work" / "_" / key, root / "translated" / f"{key}.png"
+    ep, page = getattr(args, "ep", None), getattr(args, "page", None)
+    if not ep or not page:
+        raise SystemExit("需要 --image，或 --ep 加 --page")
+    return (root / "original" / ep / f"{page}.png",
+            root / "work" / ep / page,
+            root / "translated" / ep / f"{page}.png")
+
+
 def _page_json(root: Path, ep: str, page: str) -> Path:
     new = root / "work" / ep / page / "regions.json"
     if new.exists():
@@ -28,9 +50,10 @@ def cmd_render(args) -> int:
     from .renderer.api import render_page
 
     root = Path(args.root).expanduser()
-    js = Path(args.json) if args.json else _page_json(root, args.ep, args.page)
-    base = Path(args.base) if args.base else _base_image(root, args.ep, args.page)
-    out = Path(args.out) if args.out else root / "translated" / args.ep / f"{args.page}.png"
+    img, work, default_out = _paths(root, args)
+    js = Path(args.json) if args.json else (work / "regions.json" if (work / "regions.json").exists() else _page_json(root, getattr(args, "ep", ""), getattr(args, "page", "")))
+    base = Path(args.base) if args.base else (work / "inpainted.png" if (work / "inpainted.png").exists() else img)
+    out = Path(args.out) if args.out else default_out
     out.parent.mkdir(parents=True, exist_ok=True)
     res = render_page(base, js, out, scale=args.scale, use_bubble=args.bubble,
                       min_size=args.min_size, max_size=args.max_size)
@@ -40,7 +63,10 @@ def cmd_render(args) -> int:
 
 def cmd_text(args) -> int:
     root = Path(args.root).expanduser()
-    path = _page_json(root, args.ep, args.page)
+    _, work, _ = _paths(root, args)
+    path = work / "regions.json"
+    if not path.exists():
+        path = _page_json(root, args.ep, args.page)
     data = json.load(open(path))
     page = data if "regions" in data else next(iter(data.values()))
     for i, r in enumerate(page.get("regions", []), 1):
@@ -50,7 +76,10 @@ def cmd_text(args) -> int:
 
 def cmd_set_text(args) -> int:
     root = Path(args.root).expanduser()
-    path = _page_json(root, args.ep, args.page)
+    _, work, _ = _paths(root, args)
+    path = work / "regions.json"
+    if not path.exists():
+        path = _page_json(root, args.ep, args.page)
     data = json.load(open(path))
     page = data if "regions" in data else next(iter(data.values()))
     regions = page.get("regions", [])
@@ -78,8 +107,7 @@ def cmd_detect(args) -> int:
     from .steps.detect import detect_page
 
     root = Path(args.root).expanduser()
-    img = root / "original" / args.ep / f"{args.page}.png"
-    out = root / "work" / args.ep / args.page
+    img, out, _ = _paths(root, args)
     res = asyncio.run(detect_page(img, out, device=args.device))
     print(json.dumps({"regions": res["regions"], "out": str(out)}, ensure_ascii=False))
     return 0
@@ -90,8 +118,7 @@ def cmd_ocr(args) -> int:
     from .steps.ocr import ocr_page
 
     root = Path(args.root).expanduser()
-    img = root / "original" / args.ep / f"{args.page}.png"
-    work = root / "work" / args.ep / args.page
+    img, work, _ = _paths(root, args)
     res = asyncio.run(ocr_page(img, work, device=args.device))
     print(json.dumps(res, ensure_ascii=False))
     return 0
@@ -102,7 +129,7 @@ def cmd_translate(args) -> int:
     from .steps.translate import translate_page
 
     root = Path(args.root).expanduser()
-    work = root / "work" / args.ep / args.page
+    _, work, _ = _paths(root, args)
     gl = Path(args.glossary).expanduser() if args.glossary else None
     res = asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model))
     print(json.dumps(res, ensure_ascii=False))
@@ -113,8 +140,7 @@ def cmd_refine(args) -> int:
     from .steps.refine import refine_page
 
     root = Path(args.root).expanduser()
-    img = root / "original" / args.ep / f"{args.page}.png"
-    work = root / "work" / args.ep / args.page
+    img, work, _ = _paths(root, args)
     res = refine_page(img, work, iters=args.iters)
     print(json.dumps(res, ensure_ascii=False))
     return 0
@@ -125,8 +151,7 @@ def cmd_inpaint(args) -> int:
     from .steps.inpaint import inpaint_page
 
     root = Path(args.root).expanduser()
-    img = root / "original" / args.ep / f"{args.page}.png"
-    work = root / "work" / args.ep / args.page
+    img, work, _ = _paths(root, args)
     res = asyncio.run(inpaint_page(img, work, device=args.device, size=args.size))
     print(json.dumps(res, ensure_ascii=False))
     return 0
@@ -137,8 +162,7 @@ def cmd_upscale(args) -> int:
     from .steps.upscale import upscale_page
 
     root = Path(args.root).expanduser()
-    img = root / "original" / args.ep / f"{args.page}.png"
-    work = root / "work" / args.ep / args.page
+    img, work, _ = _paths(root, args)
     res = asyncio.run(upscale_page(img, work, ratio=args.ratio, device=args.device))
     print(json.dumps(res, ensure_ascii=False))
     return 0
@@ -149,9 +173,8 @@ def cmd_colorize(args) -> int:
     from .steps.colorize import colorize_page
 
     root = Path(args.root).expanduser()
-    src = root / "translated" / args.ep / f"{args.page}.png"
-    if not src.exists():
-        src = root / "original" / args.ep / f"{args.page}.png"
+    _, work, out = _paths(root, args)
+    src = out if out.exists() else _paths(root, args)[0]
     work = root / "work" / args.ep / args.page
     res = asyncio.run(colorize_page(src, work, size=args.size, device=args.device))
     print(json.dumps(res, ensure_ascii=False))
@@ -163,6 +186,8 @@ def cmd_import(args) -> int:
     import numpy as np
 
     root = Path(args.root).expanduser()
+    if not getattr(args, "ep", None) or not getattr(args, "page", None):
+        raise SystemExit("import 需要 --ep 加 --page")
     work = root / "work" / args.ep / args.page
     new_path = work / "regions.json"
     old_path = Path(args.src).expanduser() if args.src else (
@@ -234,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("render", help="依翻譯 JSON 重新上字")
-    p.add_argument("--ep"); p.add_argument("--page")
+    _add_input(p)
     p.add_argument("--base"); p.add_argument("--json"); p.add_argument("--out")
     p.add_argument("--scale", type=float, default=1.0)
     p.add_argument("--bubble", action="store_true")
@@ -243,11 +268,11 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_render)
 
     p = sub.add_parser("text", help="列出某頁的 id / 原文 / 譯文")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.set_defaults(func=cmd_text)
 
     p = sub.add_parser("set-text", help="改某個區塊的譯文")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--id", type=int, required=True)
     p.add_argument("text")
     p.set_defaults(func=cmd_set_text)
@@ -256,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_qa)
 
     p = sub.add_parser("import", help="匯入舊版翻譯 JSON")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--src")
     p.set_defaults(func=cmd_import)
 
@@ -264,37 +289,37 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_selftest)
 
     p = sub.add_parser("detect", help="偵測文字區塊（koharu）")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--device", default="cuda")
     p.set_defaults(func=cmd_detect)
 
     p = sub.add_parser("ocr", help="OCR（hayai）")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--device", default="cuda")
     p.set_defaults(func=cmd_ocr)
 
     p = sub.add_parser("translate", help="翻譯（OpenAI 相容端點）")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--glossary"); p.add_argument("--base"); p.add_argument("--model")
     p.set_defaults(func=cmd_translate)
 
     p = sub.add_parser("refine", help="遮罩精煉（DenseCRF，需 crf extra）")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--iters", type=int, default=5)
     p.set_defaults(func=cmd_refine)
 
     p = sub.add_parser("inpaint", help="修補（lama_large）")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--device", default="cuda"); p.add_argument("--size", type=int, default=2048)
     p.set_defaults(func=cmd_inpaint)
 
     p = sub.add_parser("upscale", help="放大（MangaJaNai）")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--ratio", type=int, default=2); p.add_argument("--device", default="cuda")
     p.set_defaults(func=cmd_upscale)
 
     p = sub.add_parser("colorize", help="上色（mc2）")
-    p.add_argument("--ep", required=True); p.add_argument("--page", required=True)
+    _add_input(p)
     p.add_argument("--size", type=int, default=2048); p.add_argument("--device", default="cuda")
     p.set_defaults(func=cmd_colorize)
 

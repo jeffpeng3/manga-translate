@@ -21,6 +21,13 @@ mtl render --ep ep01 --page 001
 
 （`uvx --from ...` 也可以，但每次都會重新解析依賴，慢很多。）
 
+單張圖片用 `--image`，不需要 ep/page 結構：
+
+```bash
+mtl detect --image ~/inbox/page.png
+mtl render --image ~/inbox/page.png
+```
+
 ## 快速開始
 
 ```bash

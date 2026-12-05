@@ -48,6 +48,18 @@ uv tool install --refresh --python 3.12 "mtl-manga[gpu,crf]"
 
 `uv tool list` 看成裝了什麼，`uv tool uninstall mtl-manga` 移除。
 
+## 單張圖片
+
+沒有 `epNN/NNN.png` 結構時，用 `--image` 指到單一檔案，中間產物會放在 `work/_/<檔名>/`，成品是 `translated/<檔名>.png`：
+
+```bash
+mtl detect    --image ~/inbox/page.png
+mtl ocr       --image ~/inbox/page.png
+mtl translate --image ~/inbox/page.png
+mtl inpaint   --image ~/inbox/page.png
+mtl render    --image ~/inbox/page.png
+```
+
 ## 五個階段
 
 依序跑，每一步都落檔，可以單獨重跑：
