@@ -26,6 +26,12 @@ mtl generic run --image chart.png  # 資訊圖
 `ocr` 會把原圖的文字顏色寫進 `regions.json` 的 `fg_colors`（OCR 模型的顏色估計）。
 `generic` 則是從框內偏暗像素取中位數。`render` 會沿用這個顏色，白字配深底也會保留白色。
 
+## 遮罩
+
+`detect`／`ocr` 會直接產生 `mask.png`；手動改過 `regions.json` 的框之後用
+`mask` 重建。`inpaint` 發現 `regions.json` 比 `mask.png` 新時也會自動重建，
+並忽略比 `regions.json` 舊的 `mask_refined.png`。
+
 ## 其他選項
 
 | 選項 | 預設 | 作用 |

@@ -28,12 +28,15 @@ mtl manga   run --all                 # 全部集數
 
 成品在 `~/manga/translated/`，中間產物在 `~/manga/work/`（`--root` 可改）。
 
-改一句話：
+改一句話（可批次）：
 
 ```bash
 mtl manga set-text --image page.png --id 6 "新譯文"
-mtl manga render   --image page.png
+mtl manga set-text --image page.png --set 3=甲 --set 5=乙
+mtl manga render   --image page.png --report
 ```
+
+改過框之後：`mask` → `inpaint` → `render`（`inpaint` 會自動重建過期遮罩）。
 
 ## 元件
 

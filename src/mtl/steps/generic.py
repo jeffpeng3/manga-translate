@@ -53,7 +53,6 @@ def detect_and_ocr(image_path: Path, work_dir: Path) -> dict:
     engine = RapidOCR()
     result, _ = engine(str(image_path))
     regions = []
-    mask = np.zeros(img.shape[:2], dtype=np.uint8)
 
     for box, text, score in (result or []):
         text = (text or "").strip()
@@ -69,14 +68,12 @@ def detect_and_ocr(image_path: Path, work_dir: Path) -> dict:
             "prob": float(score or 1.0),
             "fg_colors": _sample_text_color(img, quad),
         })
-        pts = np.asarray(quad, dtype=np.int32)
-        pad = max(2, int(h * 0.12))
-        cv2.rectangle(mask, (pts[:, 0].min() - pad, pts[:, 1].min() - pad),
-                      (pts[:, 0].max() + pad, pts[:, 1].max() + pad), 255, -1)
+
+    page = {"width": img.shape[1], "height": img.shape[0], "regions": regions}
+    from .mask import mask_from_page
+    mask = mask_from_page(page, pad=0.10)
 
     work_dir.mkdir(parents=True, exist_ok=True)
-    (work_dir / "regions.json").write_text(json.dumps(
-        {"width": img.shape[1], "height": img.shape[0], "regions": regions},
-        ensure_ascii=False, indent=2))
+    (work_dir / "regions.json").write_text(json.dumps(page, ensure_ascii=False, indent=2))
     cv2.imwrite(str(work_dir / "mask.png"), mask)
     return {"regions": len(regions), "mask_px": int((mask > 0).sum())}

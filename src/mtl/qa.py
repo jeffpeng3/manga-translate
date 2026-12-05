@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from itertools import chain
 from pathlib import Path
 
 KANA = re.compile(r"[\u3040-\u30ff]")
@@ -37,44 +38,64 @@ def check_text(ja: str, zh: str) -> list[str]:
     return problems
 
 
-def scan_root(original_dir: Path) -> dict:
+def _each_region(data: dict):
+    """新舊兩種格式都吃：頂層 regions，或 {檔名: {regions}}。"""
+    page = data if "regions" in data else next(iter(data.values()), {})
+    for i, r in enumerate(page.get("regions", []), 1):
+        yield i, r
+
+
+def scan_files(files, base: Path) -> dict:
     issues = []
     total = 0
-    files = sorted(original_dir.glob("ep*/manga_translator_work/json/*_translations.json"))
-    work_files = sorted(original_dir.parent.glob("work/ep*/*/regions.json"))
+    scanned = 0
     for f in files:
-        data = json.load(open(f))
-        for page in data.values():
-            for i, r in enumerate(page.get("regions", []), 1):
-                ja = r.get("text") or ""
-                zh = r.get("translation") or ""
-                if not zh.strip():
-                    continue
-                total += 1
-                probs = check_text(ja, zh)
-                if probs:
-                    issues.append({
-                        "file": str(f.relative_to(original_dir)),
-                        "id": i,
-                        "problems": probs,
-                        "ja": ja[:30],
-                        "zh": zh[:30],
-                    })
-    for f in work_files:
-        data = json.load(open(f))
-        for i, r in enumerate(data.get("regions", []), 1):
-            ja, zh = r.get("text") or "", r.get("translation") or ""
+        f = Path(f)
+        if not f.exists():
+            continue
+        scanned += 1
+        try:
+            data = json.loads(f.read_text())
+        except Exception:
+            continue
+        for i, r in _each_region(data):
+            ja = r.get("text") or ""
+            zh = r.get("translation") or ""
             if not zh.strip():
                 continue
             total += 1
             probs = check_text(ja, zh)
             if probs:
+                try:
+                    rel = str(f.relative_to(base))
+                except ValueError:
+                    rel = str(f)
                 issues.append({
-                    "file": str(f.relative_to(original_dir.parent)),
+                    "file": rel,
                     "id": i,
                     "problems": probs,
                     "ja": ja[:30],
                     "zh": zh[:30],
                 })
+    return {"pages": scanned, "regions": total, "issues": issues}
 
-    return {"pages": len(files) + len(work_files), "regions": total, "issues": issues}
+
+def scan_root(original_dir: Path) -> dict:
+    old_files = sorted(original_dir.glob("ep*/manga_translator_work/json/*_translations.json"))
+    work_files = sorted(set(chain(
+        original_dir.parent.glob("work/ep*/*/regions.json"),
+        original_dir.parent.glob("work/_/*/regions.json"),
+    )))
+    report = scan_files(old_files, original_dir)
+    work = scan_files(work_files, original_dir.parent)
+    return {
+        "pages": report["pages"] + work["pages"],
+        "regions": report["regions"] + work["regions"],
+        "issues": report["issues"] + work["issues"],
+    }
+
+
+def scan_work(original_dir: Path, work_dirs: list[Path]) -> dict:
+    """只檢查指定頁面；路徑相對於資料根目錄。"""
+    files = [Path(w) / "regions.json" for w in work_dirs]
+    return scan_files(files, original_dir.parent)

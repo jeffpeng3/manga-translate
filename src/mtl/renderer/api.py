@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .layout import Region, draw_region, fit_size_masked, _load_font
+from .layout import Region, draw_region, fit_size_masked, fits, _load_font
 
 _FONT_CANDIDATES = [
     os.environ.get("MTL_FONT", ""),
@@ -201,7 +201,7 @@ def render_page(
             bubble_soft = np.array(bm.filter(ImageFilter.MinFilter(7)))
     draw = ImageDraw.Draw(img)
     used = []
-    for r in page.get("regions", []):
+    for ri, r in enumerate(page.get("regions", []), 1):
         text = (r.get("translation") or "").strip()
         if not text:
             continue
@@ -254,7 +254,9 @@ def render_page(
                 img.paste(crop.convert("RGB"), (x0, y0), combined)
             else:
                 img.paste(crop, (x0, y0), crop)
-        used.append({"box": layout_box, "size": size, "text": text})
+        used.append({"id": ri, "box": layout_box, "size": size, "text": text,
+                     "masked": masked, "overflow": not fits(region, size)
+                     and not fits(region, size, break_words=True)})
 
     img.save(out_path)
     return {"out": str(out_path), "regions": len(used), "detail": used}

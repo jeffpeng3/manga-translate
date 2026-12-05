@@ -141,3 +141,43 @@ def test_render_json_defaults_to_rendered(tmp_path):
     work = _render_fixture(tmp_path)
     assert main(["manga", "render", "--json", str(work / "regions.json")]) == 0
     assert (work / "rendered.png").exists()
+
+
+def test_set_text_batch_set(tmp_path):
+    d = _make_page(tmp_path)
+    (d / "regions.json").write_text(json.dumps({
+        "width": 10, "height": 10,
+        "regions": [
+            {"lines": [[[0, 0], [1, 0], [1, 1], [0, 1]]], "text": "a", "translation": ""},
+            {"lines": [[[0, 0], [1, 0], [1, 1], [0, 1]]], "text": "b", "translation": ""},
+            {"lines": [[[0, 0], [1, 0], [1, 1], [0, 1]]], "text": "c", "translation": ""},
+        ],
+    }, ensure_ascii=False), encoding="utf-8")
+    assert main(["--root", str(tmp_path), "manga", "set-text", "--ep", "ep01", "--page", "001",
+                 "--set", "1=一", "--set", "3=三"]) == 0
+    data = json.loads((d / "regions.json").read_text())
+    assert [r["translation"] for r in data["regions"]] == ["一", "", "三"]
+
+
+def test_set_text_patch_file(tmp_path):
+    d = _make_page(tmp_path)
+    patch = tmp_path / "edits.json"
+    patch.write_text(json.dumps({"1": "改過"}), encoding="utf-8")
+    assert main(["--root", str(tmp_path), "manga", "set-text", "--ep", "ep01", "--page", "001",
+                 "--patch", str(patch)]) == 0
+    data = json.loads((d / "regions.json").read_text())
+    assert data["regions"][0]["translation"] == "改過"
+
+
+def test_render_report_prints_shrunk_region(tmp_path, capsys):
+    work = _render_fixture(tmp_path)
+    assert main(["--root", str(tmp_path), "manga", "render", "--image", str(tmp_path / "page.png"),
+                 "--report", "--min-size", "200"]) == 0
+    out = capsys.readouterr().out
+    assert "report:" in out and "id=1" in out
+
+
+def test_mask_command(tmp_path):
+    d = _make_page(tmp_path)
+    assert main(["--root", str(tmp_path), "manga", "mask", "--ep", "ep01", "--page", "001"]) == 0
+    assert (d / "mask.png").exists()

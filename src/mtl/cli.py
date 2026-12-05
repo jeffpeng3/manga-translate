@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-VERSION = "0.1.16"
+VERSION = "0.1.17"
 SOURCE_DEFAULT = {"manga": "ja", "generic": "auto"}
 
 
@@ -97,6 +97,17 @@ def cmd_render(args) -> int:
     res = render_page(base, js, out, scale=getattr(args, "scale", 1.0), use_bubble=getattr(args, "bubble", False),
                       min_size=args.min_size, max_size=args.max_size)
     print(f"{res['regions']} regions -> {out}")
+    if getattr(args, "report", False):
+        bad = [d for d in res.get("detail", [])
+               if d.get("overflow") or d["size"] < args.min_size]
+        if bad:
+            print(f"report: {len(bad)} 個區塊字級過小或溢出")
+            for d in bad:
+                why = "overflow" if d.get("overflow") else f"size<{args.min_size}"
+                print(f"  id={d['id']} size={d['size']} {why} box={tuple(d['box'])} "
+                      f"text={d['text'][:24]}")
+        else:
+            print("report: 全部區塊都放得下")
     return 0
 
 
@@ -119,24 +130,66 @@ def cmd_set_text(args) -> int:
     path = work / "regions.json"
     if not path.exists():
         path = _page_json(root, args.ep, args.page)
+    if not path.exists():
+        print(f"找不到 {path}", file=sys.stderr)
+        return 2
     data = json.load(open(path))
     page = data if "regions" in data else next(iter(data.values()))
     regions = page.get("regions", [])
-    if not (1 <= args.id <= len(regions)):
-        print(f"id {args.id} out of range 1..{len(regions)}", file=sys.stderr)
+
+    edits: dict[int, str] = {}
+    if getattr(args, "patch", None):
+        patch = json.loads(Path(args.patch).expanduser().read_text())
+        for k, v in patch.items():
+            edits[int(k)] = str(v)
+    for item in getattr(args, "set", None) or []:
+        if "=" not in item:
+            print(f"--set 格式應為 ID=TEXT：{item}", file=sys.stderr)
+            return 2
+        k, v = item.split("=", 1)
+        edits[int(k)] = v
+    if getattr(args, "id", None) is not None:
+        if not args.text:
+            print("--id 需要一個位置參數（譯文）", file=sys.stderr)
+            return 2
+        edits[args.id] = args.text
+    if not edits:
+        print("需要 --id 加譯文、--set ID=TEXT 或 --patch edits.json", file=sys.stderr)
         return 2
-    regions[args.id - 1]["translation"] = args.text
-    regions[args.id - 1]["translation_raw"] = args.text
+
+    bad = sorted(i for i in edits if not (1 <= i <= len(regions)))
+    if bad:
+        print(f"id {bad} out of range 1..{len(regions)}", file=sys.stderr)
+        return 2
+    for i, text in edits.items():
+        regions[i - 1]["translation"] = text
+        regions[i - 1]["translation_raw"] = text
     json.dump(data, open(path, "w"), ensure_ascii=False, indent=2)
-    print(f"{path.name} id={args.id} updated")
+    print(f"{path.name} updated {len(edits)} region(s): {sorted(edits)}")
+    return 0
+
+
+def cmd_mask(args) -> int:
+    from .steps.mask import rebuild_mask
+
+    root = Path(args.root).expanduser()
+    _, work, _ = _paths(root, args)
+    if not (work / "regions.json").exists():
+        raise SystemExit(f"找不到 {work / 'regions.json'}（先跑 detect 或 ocr）")
+    res = rebuild_mask(work, pad=getattr(args, "pad", 0.03))
+    print(json.dumps(res, ensure_ascii=False))
     return 0
 
 
 def cmd_qa(args) -> int:
-    from .qa import scan_root
+    from .qa import scan_root, scan_work
 
     root = Path(args.root).expanduser()
-    report = scan_root(root / "original")
+    if getattr(args, "image", None) or getattr(args, "ep", None):
+        _, work, _ = _paths(root, args)
+        report = scan_work(root / "original", [work])
+    else:
+        report = scan_root(root / "original")
     print(json.dumps(report, ensure_ascii=False, indent=1))
     return 0 if not report["issues"] else 1
 
@@ -389,16 +442,20 @@ def _add_page_tools(group, profile: str):
     p.add_argument("--scale", type=float, default=1.0, help="底圖相對 regions.json 座標的縮放")
     p.add_argument("--min-size", type=int, default=8)
     p.add_argument("--max-size", type=int, default=96)
+    p.add_argument("--report", action="store_true", help="列出字級被縮到下限或溢出的區塊")
     p.set_defaults(func=cmd_render, profile=profile)
 
     p = group.add_parser("text", help="列出某頁的 id / 原文 / 譯文")
     _add_input(p)
     p.set_defaults(func=cmd_text)
 
-    p = group.add_parser("set-text", help="改某個區塊的譯文")
+    p = group.add_parser("set-text", help="改譯文（單筆或批次）")
     _add_input(p)
-    p.add_argument("--id", type=int, required=True)
-    p.add_argument("text")
+    p.add_argument("--id", type=int, help="單一區塊 id（配合位置參數的譯文）")
+    p.add_argument("--set", action="append", default=[], metavar="ID=TEXT",
+                   help="批次設定，可重複：--set 3=譯文 --set 5=譯文")
+    p.add_argument("--patch", help='JSON 檔：{"3": "譯文", "5": "譯文"}')
+    p.add_argument("text", nargs="?", help="單一譯文（配合 --id）")
     p.set_defaults(func=cmd_set_text, profile=profile)
 
     p = group.add_parser("translate", help="翻譯（OpenAI 相容端點）")
@@ -407,10 +464,15 @@ def _add_page_tools(group, profile: str):
     p.add_argument("--source-lang", choices=["ja", "en", "auto"], default=None)
     p.set_defaults(func=cmd_translate, profile=profile)
 
-    p = group.add_parser("inpaint", help="修補（lama_large）")
+    p = group.add_parser("inpaint", help="修補（lama_large）；遮罩過期會自動重建")
     _add_input(p)
     p.add_argument("--device", default="cuda"); p.add_argument("--size", type=int, default=2048)
     p.set_defaults(func=cmd_inpaint, profile=profile)
+
+    p = group.add_parser("mask", help="從 regions.json 重建遮罩")
+    _add_input(p)
+    p.add_argument("--pad", type=float, default=0.03, help="遮罩外擴比例（相對框短邊）")
+    p.set_defaults(func=cmd_mask, profile=profile)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -420,7 +482,8 @@ def main(argv: list[str] | None = None) -> int:
     top = ap.add_subparsers(dest="group", required=True)
 
     # 全域工具
-    p = top.add_parser("qa", help="掃描外語殘留與未翻譯")
+    p = top.add_parser("qa", help="掃描外語殘留與未翻譯（可指定單頁）")
+    _add_input(p)
     p.set_defaults(func=cmd_qa)
     p = top.add_parser("selftest", help="不需 GPU 的最小驗證")
     p.set_defaults(func=cmd_selftest)

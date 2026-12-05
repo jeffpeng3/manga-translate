@@ -4,6 +4,8 @@
 original/epNN/NNN.png        原圖（不動）
 work/epNN/NNN/
   regions.json               框、遮罩幾何、原文、譯文、文字顏色（唯一真相）
+  mask.png                   文字抹除遮罩（改框後用 mask 重建）
+  mask_refined.png           選配 DenseCRF 遮罩（比 regions.json 舊就忽略）
   mask.png                   文字抹除遮罩
   inpainted.png              修補後底圖
   upscaled.png               放大後底圖（選配）

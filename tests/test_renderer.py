@@ -117,3 +117,29 @@ def test_masked_layout_clips_outside_mask():
     placements, _ = plan_masked(mask, r, 20)
     assert placements
     assert all(mask[y, x] > 0 for x, y, _ in placements)
+
+
+def test_split_keeps_latin_words():
+    from mtl.renderer.layout import _split
+
+    assert _split(["hello world"], per=7, direction="h") == ["hello", "world"]
+    lines = _split(["Qwen4 的五種尺寸"], per=5, direction="h")
+    assert lines[0] == "Qwen4"
+    assert "".join(lines).replace(" ", "") == "Qwen4的五種尺寸"
+
+
+def test_fit_size_leaves_long_word_intact():
+    from mtl.renderer.layout import Region, fits
+
+    r = Region(box=(0, 0, 140, 60), text="extraordinary", direction="h")
+    # 140px 寬、字級 20 時每行只能放 7 字，單字放不下
+    assert not fits(r, 20)
+    # 縮到單字放得下
+    assert fits(r, 10)
+
+
+def test_render_report_has_ids(tmp_path):
+    base, js = _page(tmp_path, "測試翻譯內容")
+    res = render_page(base, js, tmp_path / "out.png")
+    assert res["detail"][0]["id"] == 1
+    assert "overflow" in res["detail"][0]
