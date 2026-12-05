@@ -97,6 +97,9 @@ mtl manga inpaint --image page.png     # 3. 重新修補（遮罩過期會自動
 mtl manga render  --image page.png     # 4. 重新上字
 ```
 
+修補殘影：加大遮罩再修一次，例如 `mtl manga mask --image page.png --pad 0.08`
+（`--pad` 相對於框的短邊），然後 `inpaint`、`render`。
+
 `--ep ep03 --page 007` 與 `--image page.png` 可互換。
 `inpaint` 會比較 `regions.json` 與 `mask.png` 的修改時間；過期就自動重建，
 並忽略比 `regions.json` 舊的 `mask_refined.png`。
