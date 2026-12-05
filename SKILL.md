@@ -20,6 +20,14 @@ description: 把一整部漫畫逐頁翻譯成中文。用 koharu 偵測、hayai
 ~/kurumi/translated/epNN/NNN.png         成品
 ```
 
+需要中文字型。放在 `~/manga-translate/fonts/` 或設 `MTL_FONT=/path/to/font.ttc`，否則排版階段會找不到字型。
+
+`crf-reborn` 只有 cp312 的 wheel，所以 `uvx` 要指定 Python：
+
+```bash
+uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl detect ...
+```
+
 執行環境用 `uvx`，不需要先建 venv：
 
 ```bash
@@ -71,6 +79,15 @@ MTL_API_BASE=http://127.0.0.1:8888/v1 MTL_MODEL=model mtl translate ...
 ## 術語表
 
 `reference/glossary.yaml`。人名一律保留日文原文，這條寫在 system prompt 裡；作品特有隱語（例如 `本強`＝本番強要）要自己補進術語表，模型不會自己懂。
+
+## 自我檢查
+
+```bash
+uvx --python 3.12 --from mtl-manga mtl selftest
+# {"ok": true, "render_dark_ratio": 0.0399, "qa_foreign": true, "qa_clean": true}
+```
+
+不需要 GPU 或模型，驗證排版與校對邏輯。
 
 ## 校對
 

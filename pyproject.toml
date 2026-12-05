@@ -1,7 +1,15 @@
 [project]
 name = "mtl-manga"
-version = "0.1.0"
+version = "0.1.2"
 description = "Manga translation pipeline: detect / ocr / translate / inpaint / render (aarch64, GB10-friendly)"
+license = {text = "GPL-3.0"}
+authors = [{name = "Jeff"}]
+readme = "README.md"
+classifiers = [
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: POSIX :: Linux",
+]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "pillow>=11",
@@ -29,6 +37,7 @@ gpu = [
     "pydantic>=2.9",
     "onnxruntime>=1.20",
     "py3langid>=0.4",
+    "accelerate>=1.0",
     "rfdetr==1.7.0",
 ]
 flux = ["diffusers>=0.38", "gguf>=0.10", "accelerate>=1.0"]

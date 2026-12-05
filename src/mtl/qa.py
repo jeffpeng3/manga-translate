@@ -41,6 +41,7 @@ def scan_root(original_dir: Path) -> dict:
     issues = []
     total = 0
     files = sorted(original_dir.glob("ep*/manga_translator_work/json/*_translations.json"))
+    work_files = sorted(original_dir.parent.glob("work/ep*/*/regions.json"))
     for f in files:
         data = json.load(open(f))
         for page in data.values():
@@ -59,4 +60,21 @@ def scan_root(original_dir: Path) -> dict:
                         "ja": ja[:30],
                         "zh": zh[:30],
                     })
-    return {"pages": len(files), "regions": total, "issues": issues}
+    for f in work_files:
+        data = json.load(open(f))
+        for i, r in enumerate(data.get("regions", []), 1):
+            ja, zh = r.get("text") or "", r.get("translation") or ""
+            if not zh.strip():
+                continue
+            total += 1
+            probs = check_text(ja, zh)
+            if probs:
+                issues.append({
+                    "file": str(f.relative_to(original_dir.parent)),
+                    "id": i,
+                    "problems": probs,
+                    "ja": ja[:30],
+                    "zh": zh[:30],
+                })
+
+    return {"pages": len(files) + len(work_files), "regions": total, "issues": issues}

@@ -147,6 +147,35 @@ def cmd_colorize(args) -> int:
     return 0
 
 
+def cmd_selftest(args) -> int:
+    """不需要 GPU 與模型的最小驗證：排版 + 校對。"""
+    import tempfile
+
+    import numpy as np
+    from PIL import Image
+
+    from .qa import check_text
+    from .renderer.api import render_page
+
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        Image.new("RGB", (200, 300), "white").save(td / "base.png")
+        (td / "regions.json").write_text(
+            '{"width":200,"height":300,"regions":[{"lines":[[[20,20],[180,20],[180,280],[20,280]]],'
+            '"text":"テスト","translation":"測試翻譯內容","direction":"v","font_size":12}]}',
+            encoding="utf-8")
+        render_page(td / "base.png", td / "regions.json", td / "out.png")
+        arr = np.array(Image.open(td / "out.png").convert("L"))[20:280, 20:180]
+        dark = float((arr < 128).mean())
+
+    qa_ok = "foreign_script" in check_text("これは", "นี่คือ")
+    clean_ok = check_text("これはテストです", "這是測試") == []
+    checks = {"render_dark_ratio": round(dark, 4), "qa_foreign": qa_ok, "qa_clean": clean_ok}
+    ok = dark > 0.005 and qa_ok and clean_ok
+    print(json.dumps({"ok": ok, **checks}, ensure_ascii=False))
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mtl", description=f"manga translate pipeline v{VERSION}")
     ap.add_argument("--root", default="~/kurumi", help="資料根目錄（original / translated）")
@@ -173,6 +202,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("qa", help="掃描外語殘留與未翻譯")
     p.set_defaults(func=cmd_qa)
+
+    p = sub.add_parser("selftest", help="不需 GPU 的最小驗證")
+    p.set_defaults(func=cmd_selftest)
 
     p = sub.add_parser("detect", help="偵測文字區塊（koharu）")
     p.add_argument("--ep", required=True); p.add_argument("--page", required=True)

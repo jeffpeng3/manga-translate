@@ -9,12 +9,14 @@ detect → ocr → translate → inpaint → render
 
 ## 安裝與執行
 
+需要中文字型（`MTL_FONT` 或 `~/manga-translate/fonts/`）。`crf-reborn` 只提供 cp312 wheel，所以指定 Python 3.12。
+
 ```bash
 # 只做排版、校對
-uvx --from mtl-manga mtl render --ep ep01 --page 001
+uvx --python 3.12 --from mtl-manga mtl render --ep ep01 --page 001
 
 # 需要模型的階段
-uvx --from "mtl-manga[gpu,crf]" mtl detect --ep ep01 --page 001
+uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl detect --ep ep01 --page 001
 ```
 
 ## 快速開始
@@ -23,10 +25,10 @@ uvx --from "mtl-manga[gpu,crf]" mtl detect --ep ep01 --page 001
 mkdir -p ~/kurumi/original/ep01
 cp page001.png ~/kurumi/original/ep01/001.png
 
-uvx --from "mtl-manga[gpu,crf]" mtl detect    --ep ep01 --page 001
-uvx --from "mtl-manga[gpu,crf]" mtl ocr       --ep ep01 --page 001
+uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl detect    --ep ep01 --page 001
+uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl ocr       --ep ep01 --page 001
 uvx --from mtl-manga            mtl translate --ep ep01 --page 001
-uvx --from "mtl-manga[gpu,crf]" mtl inpaint   --ep ep01 --page 001
+uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl inpaint   --ep ep01 --page 001
 uvx --from mtl-manga            mtl render    --ep ep01 --page 001
 ```
 
