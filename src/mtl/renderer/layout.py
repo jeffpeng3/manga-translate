@@ -17,6 +17,8 @@ from PIL import ImageFont
 log = logging.getLogger(__name__)
 
 _TOP_RIGHT = set("、。，．,.")
+# 不能放在行首的收尾標點（避免「。」單獨一行）
+_NO_LINE_START = set("、。，．,.!?！？…‥」』）)】〕》〉”’%")
 
 
 @dataclass
@@ -48,6 +50,9 @@ def _wrap(seg: str, per: int) -> list[str]:
             if cur:
                 cur += " "
             continue
+        if tok in _NO_LINE_START and cur.strip():
+            cur += tok  # 收尾標點黏在前一行，必要時讓字級縮一級
+            continue
         if len(cur) + len(tok) <= per:
             cur += tok
             continue
@@ -67,8 +72,8 @@ def _split(segments: list[str], per: int, direction: str = "v",
     for seg in segments:
         if not seg:
             continue
-        latin = bool(re.search(r"[A-Za-z]", seg))
-        if direction == "h" and latin and not break_words:
+        words = bool(re.search(r"[A-Za-z0-9]", seg))
+        if direction == "h" and words and not break_words:
             out.extend(_wrap(seg, per))
         else:
             out.extend(_chunk(seg, per))

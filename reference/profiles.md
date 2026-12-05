@@ -45,6 +45,10 @@ mtl generic run --image chart.png  # 資訊圖
 | `--report` | 關 | `render` 列出字級過小或溢出的區塊 id |
 | `--pad` | 0.03 | `mask` 從框往外擴的比例 |
 | `--set` / `--patch` | 無 | `set-text` 批次改譯文 |
+| `--fill` | auto | `inpaint` 平坦背景直接填色（auto/always/never） |
+| `--box-thresh` / `--text-score` | 0.5 / 0.5 | `generic ocr` 偵測與辨識門檻 |
+| `--unclip-ratio` | 1.6 | `generic ocr` 框外擴；長細字漏抓可試 2.0 |
+| `region add --pad` | 6 | 新框外擴像素，蓋掉字緣殘影 |
 | `--root` | `~/manga` | 資料根目錄；`original/`、`work/`、`translated/` 都在其下 |
 
 ## 輸出路徑

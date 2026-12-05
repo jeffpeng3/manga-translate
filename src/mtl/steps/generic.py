@@ -37,7 +37,9 @@ def _sample_text_color(img: np.ndarray, quad: list[list[int]]) -> list[int]:
     return [int(v) for v in med]
 
 
-def detect_and_ocr(image_path: Path, work_dir: Path) -> dict:
+def detect_and_ocr(image_path: Path, work_dir: Path,
+                   box_thresh: float = 0.5, text_score: float = 0.5,
+                   unclip_ratio: float = 1.6) -> dict:
     try:
         from rapidocr_onnxruntime import RapidOCR
     except ImportError as exc:
@@ -51,7 +53,8 @@ def detect_and_ocr(image_path: Path, work_dir: Path) -> dict:
         raise FileNotFoundError(image_path)
 
     engine = RapidOCR()
-    result, _ = engine(str(image_path))
+    result, _ = engine(str(image_path), box_thresh=box_thresh,
+                       text_score=text_score, unclip_ratio=unclip_ratio)
     regions = []
 
     for box, text, score in (result or []):

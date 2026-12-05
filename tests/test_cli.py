@@ -181,3 +181,36 @@ def test_mask_command(tmp_path):
     d = _make_page(tmp_path)
     assert main(["--root", str(tmp_path), "manga", "mask", "--ep", "ep01", "--page", "001"]) == 0
     assert (d / "mask.png").exists()
+
+
+def test_version_flag(capsys):
+    try:
+        main(["--version"])
+    except SystemExit as exc:
+        assert exc.code == 0
+    assert "mtl 0.1" in capsys.readouterr().out
+
+
+def test_region_list_add_box_delete(tmp_path, capsys):
+    d = _make_page(tmp_path)
+    base = ["--root", str(tmp_path), "generic", "region"]
+    assert main(base + ["list", "--ep", "ep01", "--page", "001"]) == 0
+    assert "測試" in capsys.readouterr().out
+
+    assert main(base + ["add", "--ep", "ep01", "--page", "001",
+                        "--box", "2,2,8,8", "--text", "new", "--translation", "新"]) == 0
+    data = json.loads((d / "regions.json").read_text())
+    assert len(data["regions"]) == 2
+    assert data["regions"][1]["translation"] == "新"
+    # 預設外擴 6px，蓋掉字緣
+    assert data["regions"][1]["lines"][0] == [[0, 0], [14, 0], [14, 14], [0, 14]]
+
+    assert main(base + ["box", "--ep", "ep01", "--page", "001",
+                        "--id", "2", "--box", "5,5,9,9", "--pad", "0"]) == 0
+    data = json.loads((d / "regions.json").read_text())
+    assert data["regions"][1]["lines"][0] == [[5, 5], [9, 5], [9, 9], [5, 9]]
+
+    assert main(base + ["delete", "--ep", "ep01", "--page", "001", "--id", "1"]) == 0
+    data = json.loads((d / "regions.json").read_text())
+    assert len(data["regions"]) == 1
+    assert data["regions"][0]["translation"] == "新"

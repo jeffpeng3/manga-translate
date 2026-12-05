@@ -143,3 +143,9 @@ def test_render_report_has_ids(tmp_path):
     res = render_page(base, js, tmp_path / "out.png")
     assert res["detail"][0]["id"] == 1
     assert "overflow" in res["detail"][0]
+
+
+def test_closing_punctuation_not_alone_on_line():
+    from mtl.renderer.layout import _wrap
+
+    assert _wrap("這是測試。", 4) == ["這是測試。"]

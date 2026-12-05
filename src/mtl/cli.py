@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-VERSION = "0.1.17"
+VERSION = "0.1.18"
 SOURCE_DEFAULT = {"manga": "ja", "generic": "auto"}
 
 
@@ -213,7 +213,10 @@ def cmd_ocr(args) -> int:
     img, work, _ = _paths(root, args)
     if getattr(args, "profile", "manga") == "generic":
         from .steps.generic import detect_and_ocr
-        res = detect_and_ocr(img, work)
+        res = detect_and_ocr(img, work,
+                             box_thresh=getattr(args, "box_thresh", 0.5),
+                             text_score=getattr(args, "text_score", 0.5),
+                             unclip_ratio=getattr(args, "unclip_ratio", 1.6))
     else:
         res = asyncio.run(ocr_page(img, work, device=args.device))
     print(json.dumps(res, ensure_ascii=False))
@@ -249,9 +252,82 @@ def cmd_inpaint(args) -> int:
 
     root = Path(args.root).expanduser()
     img, work, _ = _paths(root, args)
-    res = asyncio.run(inpaint_page(img, work, device=args.device, size=args.size))
+    res = asyncio.run(inpaint_page(img, work, device=args.device, size=args.size,
+                                   fill=getattr(args, "fill", "auto")))
     print(json.dumps(res, ensure_ascii=False))
     return 0
+
+
+def _expand_box(box: tuple[int, int, int, int], pad: int) -> tuple[int, int, int, int]:
+    if pad <= 0:
+        return box
+    x0, y0, x1, y1 = box
+    return max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad
+
+
+def _parse_box(text: str) -> tuple[int, int, int, int]:
+    parts = [p for p in text.replace(" ", ",").split(",") if p.strip()]
+    if len(parts) != 4:
+        raise SystemExit("--box 格式：x0,y0,x1,y1")
+    try:
+        x0, y0, x1, y1 = (int(round(float(p))) for p in parts)
+    except ValueError as exc:
+        raise SystemExit(f"--box 需要四個整數：{text}") from exc
+    if x1 <= x0 or y1 <= y0:
+        raise SystemExit(f"--box 範圍無效：{text}")
+    return x0, y0, x1, y1
+
+
+def cmd_region(args) -> int:
+    from .steps import regions as R
+
+    root = Path(args.root).expanduser()
+    _, work, _ = _paths(root, args)
+    path, data, page = R.load_page(work)
+    count = len(page.get("regions", []))
+    action = getattr(args, "region_cmd", "list")
+
+    if action == "list":
+        rows = R.rows(page)
+        if getattr(args, "json", False):
+            print(json.dumps(rows, ensure_ascii=False))
+        else:
+            for row in rows:
+                print(f"{row['id']:>3} {str(tuple(row['box'])):<24} {row['direction']} "
+                      f"fs={row['font_size'] or 0:<5} "
+                      f"{row['text'][:26]}  =>  {row['translation'][:26]}")
+            print(f"({count} regions)")
+        return 0
+
+    if action == "add":
+        box = _expand_box(_parse_box(args.box), getattr(args, "pad", 6))
+        rid = R.add(page, box, text=args.text, translation=args.translation,
+                    direction=args.direction, font_size=args.font_size)
+        R.save_page(path, data)
+        print(f"added id={rid} box={box} -> {path}")
+        return 0
+
+    rid = args.id
+    if not (1 <= rid <= count):
+        print(f"id {rid} out of range 1..{count}", file=sys.stderr)
+        return 2
+
+    if action == "box":
+        box = _expand_box(_parse_box(args.box), getattr(args, "pad", 6))
+        R.set_box(page, rid, box)
+        R.save_page(path, data)
+        print(f"id={rid} box={box} -> {path}")
+        return 0
+
+    if action == "delete":
+        removed = R.delete(page, rid)
+        R.save_page(path, data)
+        print(f"deleted id={rid} ({removed.get('text', '')[:20]!r})，"
+              f"後面 id 往前移；剩 {count - 1} 框")
+        return 0
+
+    print(f"unknown region action: {action}", file=sys.stderr)
+    return 2
 
 
 def cmd_upscale(args) -> int:
@@ -346,7 +422,10 @@ def cmd_run(args) -> int:
         try:
             if getattr(args, "profile", "manga") == "generic":
                 from .steps.generic import detect_and_ocr
-                r = detect_and_ocr(img, work)
+                r = detect_and_ocr(img, work,
+                                   box_thresh=getattr(args, "box_thresh", 0.5),
+                                   text_score=getattr(args, "text_score", 0.5),
+                                   unclip_ratio=getattr(args, "unclip_ratio", 1.6))
             else:
                 r = asyncio.run(detect_page(img, work, device=args.device))
                 asyncio.run(ocr_page(img, work, device=args.device))
@@ -358,7 +437,8 @@ def cmd_run(args) -> int:
             if getattr(args, "refine", False):
                 from .steps.refine import refine_page
                 refine_page(img, work)
-            asyncio.run(inpaint_page(img, work, device=args.device, size=args.inpaint_size))
+            asyncio.run(inpaint_page(img, work, device=args.device, size=args.inpaint_size,
+                                     fill=getattr(args, "fill", "auto")))
             from .renderer.api import render_page
             out.parent.mkdir(parents=True, exist_ok=True)
             res = render_page(work / "inpainted.png" if (work / "inpainted.png").exists() else img,
@@ -429,7 +509,13 @@ def _add_run_parser(group, profile: str):
                    help=f"來源語言（此模式預設 {SOURCE_DEFAULT[profile]}）")
     if profile == "manga":
         p.add_argument("--refine", action="store_true", help="DenseCRF 精煉遮罩（需 crf extra）")
+    else:
+        p.add_argument("--box-thresh", type=float, default=0.5, help="RapidOCR 偵測框門檻（調低抓更多）")
+        p.add_argument("--text-score", type=float, default=0.5, help="RapidOCR 辨識分數門檻")
+        p.add_argument("--unclip-ratio", type=float, default=1.6, help="RapidOCR 框外擴比例；長細字漏抓可試 2.0（相鄰行可能合併）")
     p.add_argument("--inpaint-size", type=int, default=2048, help="修補解析度，越小越快越模糊")
+    p.add_argument("--fill", choices=["auto", "always", "never"], default="auto",
+                   help="平坦背景直接填色（auto），避免 LaMa 殘影")
     p.add_argument("--device", default="cuda", help="cuda 或 cpu")
     p.set_defaults(func=cmd_run, profile=profile)
     return p
@@ -467,6 +553,8 @@ def _add_page_tools(group, profile: str):
     p = group.add_parser("inpaint", help="修補（lama_large）；遮罩過期會自動重建")
     _add_input(p)
     p.add_argument("--device", default="cuda"); p.add_argument("--size", type=int, default=2048)
+    p.add_argument("--fill", choices=["auto", "always", "never"], default="auto",
+                   help="平坦背景直接填色（auto），避免 LaMa 殘影")
     p.set_defaults(func=cmd_inpaint, profile=profile)
 
     p = group.add_parser("mask", help="從 regions.json 重建遮罩")
@@ -475,8 +563,42 @@ def _add_page_tools(group, profile: str):
     p.set_defaults(func=cmd_mask, profile=profile)
 
 
+def _add_region_tools(group, profile: str):
+    g = group.add_parser("region", help="列出／新增／移動／刪除文字框")
+    rs = g.add_subparsers(dest="region_cmd", required=True)
+
+    p = rs.add_parser("list", help="列出框（id、座標、方向、字級、譯文）")
+    _add_input(p)
+    p.add_argument("--json", action="store_true", help="輸出 JSON")
+    p.set_defaults(func=cmd_region)
+
+    p = rs.add_parser("add", help="新增框（附加在最後，不影響既有 id）")
+    _add_input(p)
+    p.add_argument("--box", required=True, help="x0,y0,x1,y1")
+    p.add_argument("--text", default="", help="原文（給 qa 比對）")
+    p.add_argument("--translation", default="", help="譯文")
+    p.add_argument("--pad", type=int, default=6, help="框外擴像素（預設 6，蓋掉字緣殘影）")
+    p.add_argument("--direction", choices=["h", "v"],
+                   default="h" if profile == "generic" else "v")
+    p.add_argument("--font-size", type=float)
+    p.set_defaults(func=cmd_region)
+
+    p = rs.add_parser("box", help="改某個框的座標")
+    _add_input(p)
+    p.add_argument("--id", type=int, required=True)
+    p.add_argument("--box", required=True, help="x0,y0,x1,y1")
+    p.add_argument("--pad", type=int, default=6, help="框外擴像素（預設 6）")
+    p.set_defaults(func=cmd_region)
+
+    p = rs.add_parser("delete", help="刪除框（後面的 id 會往前移）")
+    _add_input(p)
+    p.add_argument("--id", type=int, required=True)
+    p.set_defaults(func=cmd_region)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mtl", description=f"漫畫／圖片翻譯管線 v{VERSION}")
+    ap.add_argument("--version", action="version", version=f"mtl {VERSION}")
     ap.add_argument("--root", default="~/manga",
                     help="資料根目錄（預設 ~/manga）。結構：original/epNN/NNN.png、work/、translated/")
     top = ap.add_subparsers(dest="group", required=True)
@@ -517,6 +639,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--size", type=int, default=2048); p.add_argument("--device", default="cuda")
     p.set_defaults(func=cmd_colorize, profile="manga")
     _add_page_tools(gs, "manga")
+    _add_region_tools(gs, "manga")
 
     # 通用模式
     g = top.add_parser("generic", help="資訊圖／簡報／截圖：RapidOCR + 橫排")
@@ -524,8 +647,12 @@ def main(argv: list[str] | None = None) -> int:
     _add_run_parser(gs, "generic")
     p = gs.add_parser("ocr", help="偵測＋OCR（RapidOCR）")
     _add_input(p)
+    p.add_argument("--box-thresh", type=float, default=0.5, help="偵測框門檻（調低抓更多，代價是雜訊）")
+    p.add_argument("--text-score", type=float, default=0.5, help="辨識分數門檻")
+    p.add_argument("--unclip-ratio", type=float, default=1.6, help="框外擴比例；長細字漏抓可試 2.0（相鄰行可能合併）")
     p.set_defaults(func=cmd_ocr, profile="generic")
     _add_page_tools(gs, "generic")
+    _add_region_tools(gs, "generic")
 
     args = ap.parse_args(argv)
     return args.func(args)

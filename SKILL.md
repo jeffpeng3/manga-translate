@@ -66,7 +66,8 @@ mtl manga inpaint   --image page.png
 mtl manga render    --image page.png --report
 ```
 
-`generic` 只有 `ocr`（含偵測）、`translate`、`mask`、`inpaint`、`render`，沒有 `detect`、`refine`、`upscale`、`colorize`。
+`generic` 只有 `ocr`（含偵測）、`translate`、`mask`、`inpaint`、`render`、`region`，沒有 `detect`、`refine`、`upscale`、`colorize`。
+`region` 兩群都有：`list`、`add`、`box`、`delete`。
 `--ep/--page` 與 `--image` 可互換，`--root` 改資料根目錄。
 
 ## 改一句話
@@ -86,16 +87,32 @@ mtl manga set-text --image page.png --patch edits.json
 
 `edits.json` 格式：`{"3": "第一句", "5": "第二句"}`。
 
-## 改框或改遮罩（既有譯文）
+## 補漏抓的文字（不要用 python 改 JSON）
 
-固定四步，不要重跑偵測或翻譯：
+OCR 偶爾漏行（淺色細字、長句）。用 `region` 補，既有 id 不變：
 
 ```bash
-# 1. 編輯 <root>/work/_/<檔名>/regions.json 的 lines
-mtl manga mask    --image page.png     # 2. 從新框重建遮罩
-mtl manga inpaint --image page.png     # 3. 重新修補（遮罩過期會自動重建）
-mtl manga render  --image page.png     # 4. 重新上字
+mtl generic region list --image page.png          # id、座標、方向、字級、譯文
+mtl generic region add  --image page.png --box 70,157,985,190 \
+    --text "原文" --translation "譯文"             # 回傳新 id，附加在最後
+mtl generic region box  --image page.png --id 7 --box 1140,960,1245,999
+mtl generic region delete --image page.png --id 7
 ```
+
+`--box` 是 `x0,y0,x1,y1`，預設會往外擴 6px（`--pad 0` 關閉），蓋掉字緣殘影。
+
+## 改框或改遮罩（既有譯文）
+
+固定三步，不要重跑偵測或翻譯：
+
+```bash
+mtl manga region box --image page.png --id 7 --box 1140,960,1245,999
+mtl manga inpaint    --image page.png  # regions 較新，會自動重建遮罩
+mtl manga render     --image page.png  # 重新上字
+```
+
+`inpaint` 預設 `--fill auto`：四周背景均勻的框直接填背景色，避免 LaMa 在細字上留殘影；
+全部平坦時不載入模型。要完全交給 LaMa 用 `--fill never`，強制填色用 `--fill always`。
 
 修補殘影：加大遮罩再修一次，例如 `mtl manga mask --image page.png --pad 0.08`
 （`--pad` 相對於框的短邊），然後 `inpaint`、`render`。
@@ -163,10 +180,11 @@ mtl selftest    # 不需 GPU 的排版／校對驗證
 | 整頁沒翻 | 端點不通或格式錯 | 看 `translate` 錯誤 |
 | 出現泰文／俄文 | 模型崩壞 | `mtl qa` 找出後 `set-text` |
 | 字太小 | 框太窄 | `render --report` 找 id，再縮短譯文或先 `upscale` |
-| 修補有殘影 | 遮罩沒跟上新框 | `mask` 後 `inpaint`（或直接 `inpaint`，會自動重建） |
+| 修補有殘影 | 背景平坦但走了 LaMa | 預設 `--fill auto` 已處理；仍有殘影就 `mask --pad 0.08` 後 `inpaint` |
+| 漏抓一行 | 淺色細字、長句 | `region add` 補框；或 `ocr --unclip-ratio 2.0` 重抓（相鄰行可能合併） |
 
 ## 不要做的事
 
 - 不要為了改一個字重跑整條流程
 - 不要直接改 `translated/*.png`
-- 手動翻譯要寫進 `regions.json`
+- 不要用 python 編輯 `regions.json`；用 `set-text` 與 `region`

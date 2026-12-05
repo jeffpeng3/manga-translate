@@ -36,7 +36,16 @@ mtl manga set-text --image page.png --set 3=甲 --set 5=乙
 mtl manga render   --image page.png --report
 ```
 
-改過框之後：`mask` → `inpaint` → `render`（`inpaint` 會自動重建過期遮罩）。
+漏抓的文字用 `region add` 補，改框用 `region box`：
+
+```bash
+mtl generic region list --image chart.png
+mtl generic region add  --image chart.png --box 70,157,985,190 --text "..." --translation "..."
+mtl generic region box  --image chart.png --id 7 --box 1140,960,1245,999
+```
+
+改完 `inpaint` → `render`；遮罩過期會自動重建。`inpaint --fill auto` 會把平坦背景
+直接填色，細字不再留 LaMa 殘影。
 
 ## 元件
 
