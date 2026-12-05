@@ -42,6 +42,9 @@ mtl generic run --image chart.png  # 資訊圖
 | `--inpaint-size` | 2048 | 修補解析度；越小越快、越模糊 |
 | `--device` | cuda | `cpu` 可跑，但很慢 |
 | `--skip-translate` | 關 | 只重排版，使用既有譯文 |
+| `--report` | 關 | `render` 列出字級過小或溢出的區塊 id |
+| `--pad` | 0.03 | `mask` 從框往外擴的比例 |
+| `--set` / `--patch` | 無 | `set-text` 批次改譯文 |
 | `--root` | `~/manga` | 資料根目錄；`original/`、`work/`、`translated/` 都在其下 |
 
 ## 輸出路徑
@@ -58,4 +61,4 @@ mtl generic run --image chart.png  # 資訊圖
 - 日文漫畫、有氣泡與直排 → `manga`
 - 英文或中文的資訊圖、簡報、社群截圖 → `generic`
 - 混合（例如日文漫畫裡的英文標註）→ 先用 `manga` 跑主體，個別頁再切 `generic`
-- 不確定 → 先 `mtl ocr --profile generic` 看抓到幾個區塊，0 就是模型不對口，換 profile
+- 不確定 → 先 `mtl generic ocr --image x.png` 看抓到幾個區塊，0 就是模式不對口
