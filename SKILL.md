@@ -33,7 +33,7 @@ uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl detect ...
 **一次安裝，之後直接跑 `mtl`**。不要每次用 `uvx`，那會重新解析依賴：
 
 ```bash
-uv tool install --python 3.12 "mtl-manga[gpu,crf]==0.1.2"
+uv tool install --python 3.12 "mtl-manga[gpu,crf]"
 mtl selftest
 mtl detect --ep ep18 --page 002
 ```
@@ -43,7 +43,7 @@ mtl detect --ep ep18 --page 002
 只有換版本時要重裝，加 `--refresh` 讓索引快取更新：
 
 ```bash
-uv tool install --refresh --python 3.12 "mtl-manga[gpu,crf]==新版本"
+uv tool install --refresh --python 3.12 "mtl-manga[gpu,crf]"
 ```
 
 `uv tool list` 看成裝了什麼，`uv tool uninstall mtl-manga` 移除。

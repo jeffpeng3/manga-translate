@@ -14,7 +14,7 @@ detect → ocr → translate → inpaint → render
 一次安裝，之後直接跑 `mtl`：
 
 ```bash
-uv tool install --python 3.12 "mtl-manga[gpu,crf]==0.1.2"
+uv tool install --python 3.12 "mtl-manga[gpu,crf]"
 mtl selftest
 mtl render --ep ep01 --page 001
 ```
