@@ -119,7 +119,8 @@ mtl manga render     --image page.png  # 重新上字
 
 `--ep ep03 --page 007` 與 `--image page.png` 可互換。
 `inpaint` 會比較 `regions.json` 與 `mask.png` 的修改時間；過期就自動重建，
-並忽略比 `regions.json` 舊的 `mask_refined.png`。
+並忽略比 `regions.json` 舊的 `mask_refined.png`。改框後 `render` 會提醒先 `inpaint`
+（`mask_stale.flag`），`inpaint` 完成後自動清除。
 
 ## 檢查排版
 
@@ -128,7 +129,8 @@ mtl manga render --image page.png --report
 ```
 
 會列出字級被縮到 `--min-size` 以下或仍然溢出的區塊 id，不用看圖猜。
-拉丁文字優先斷在空白，不會把 `flash` 切成 `flas/h`。
+拉丁文字優先斷在空白，不會把 `flash` 切成 `flas/h`；`tk/s`、`85.2` 也視為單字。
+ASCII 文字用較窄的字寬估算，不會明明放得下還換行。
 
 ## 翻譯端點
 

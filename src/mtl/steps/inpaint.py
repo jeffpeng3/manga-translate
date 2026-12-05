@@ -150,6 +150,10 @@ async def inpaint_page(image_path: Path, work_dir: Path, device: str = "cuda",
     if fill_img is not None and flat is not None and flat.any():
         out[flat > 0] = fill_img[flat > 0]
 
+    stale = work_dir / "mask_stale.flag"
+    if stale.exists():
+        stale.unlink()
+
     out_bgr = cv2.cvtColor(out, cv2.COLOR_RGB2BGR)
     dst = work_dir / "inpainted.png"
     cv2.imwrite(str(dst), out_bgr)

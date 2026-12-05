@@ -149,3 +149,14 @@ def test_closing_punctuation_not_alone_on_line():
     from mtl.renderer.layout import _wrap
 
     assert _wrap("這是測試。", 4) == ["這是測試。"]
+
+
+def test_ascii_line_uses_narrower_char_width():
+    from mtl.renderer.layout import Region, fits
+
+    # 205px 寬、字級 20：舊的字寬模型只放得下 10 字，會把 tk/s 拆開
+    r = Region(box=(0, 0, 205, 40), text="M5 Max tk/s", direction="h")
+    assert fits(r, 20)
+
+    r2 = Region(box=(0, 0, 74, 40), text="85.2", direction="h")
+    assert fits(r2, 24)

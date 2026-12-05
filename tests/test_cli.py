@@ -207,6 +207,7 @@ def test_region_list_add_box_delete(tmp_path, capsys):
 
     assert main(base + ["box", "--ep", "ep01", "--page", "001",
                         "--id", "2", "--box", "5,5,9,9", "--pad", "0"]) == 0
+    assert (d / "mask_stale.flag").exists()
     data = json.loads((d / "regions.json").read_text())
     assert data["regions"][1]["lines"][0] == [[5, 5], [9, 5], [9, 9], [5, 9]]
 
@@ -214,3 +215,16 @@ def test_region_list_add_box_delete(tmp_path, capsys):
     data = json.loads((d / "regions.json").read_text())
     assert len(data["regions"]) == 1
     assert data["regions"][0]["translation"] == "新"
+
+
+def test_render_warns_when_mask_stale(tmp_path, capsys):
+    work = _render_fixture(tmp_path)
+    (work / "mask_stale.flag").write_text("1")
+    assert main(["--root", str(tmp_path), "manga", "render",
+                 "--image", str(tmp_path / "page.png")]) == 0
+    assert "先跑 inpaint" in capsys.readouterr().err
+
+    (work / "mask_stale.flag").unlink()
+    assert main(["--root", str(tmp_path), "manga", "render",
+                 "--image", str(tmp_path / "page.png")]) == 0
+    assert "先跑 inpaint" not in capsys.readouterr().err

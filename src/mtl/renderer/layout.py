@@ -42,7 +42,7 @@ def _chunk(seg: str, per: int) -> list[str]:
 
 def _wrap(seg: str, per: int) -> list[str]:
     """拉丁單字優先斷在空白；CJK 逐字可斷。單字本身過長則保留，讓字級往下縮。"""
-    tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9'’._%+-]*|.", seg, re.S)
+    tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9'’._%+/-]*|.", seg, re.S)
     lines: list[str] = []
     cur = ""
     for tok in tokens:
@@ -80,6 +80,14 @@ def _split(segments: list[str], per: int, direction: str = "v",
     return out or [""]
 
 
+def _char_width(size: int, segments: list[str]) -> float:
+    """ASCII 平均字寬約 0.55em；含 CJK 時用 1em 比較保守。"""
+    text = "".join(segments)
+    if text and all(ord(c) < 128 for c in text):
+        return size * 0.55
+    return float(size)
+
+
 def _layout(segments: list[str], size: int, box: tuple[int, int, int, int],
             direction: str, spacing: float, break_words: bool = False):
     x0, y0, x1, y1 = box
@@ -88,7 +96,7 @@ def _layout(segments: list[str], size: int, box: tuple[int, int, int, int],
         per = max(1, int(h // max(1, size)))
         cols = _split(segments, per, "v")
         return cols, len(cols) * size * spacing, w, per
-    per = max(1, int(w // max(1, size)))
+    per = max(1, int(w // max(1, _char_width(size, segments))))
     lines = _split(segments, per, "h", break_words)
     return lines, len(lines) * size * spacing, h, per
 

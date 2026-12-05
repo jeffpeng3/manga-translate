@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-VERSION = "0.1.18"
+VERSION = "0.1.19"
 SOURCE_DEFAULT = {"manga": "ja", "generic": "auto"}
 
 
@@ -93,6 +93,10 @@ def cmd_render(args) -> int:
         js = work / "regions.json"
         base = Path(args.base).expanduser() if args.base else (work / "inpainted.png" if (work / "inpainted.png").exists() else img)
         out = Path(args.out).expanduser() if args.out else default_out
+    stale_flag = Path(js).parent / "mask_stale.flag"
+    if stale_flag.exists():
+        print("注意：框有變動但還沒 inpaint，先跑 inpaint，否則新字會疊在舊字上",
+              file=sys.stderr)
     out.parent.mkdir(parents=True, exist_ok=True)
     res = render_page(base, js, out, scale=getattr(args, "scale", 1.0), use_bubble=getattr(args, "bubble", False),
                       min_size=args.min_size, max_size=args.max_size)
@@ -304,6 +308,7 @@ def cmd_region(args) -> int:
         rid = R.add(page, box, text=args.text, translation=args.translation,
                     direction=args.direction, font_size=args.font_size)
         R.save_page(path, data)
+        R.mark_mask_stale(work)
         print(f"added id={rid} box={box} -> {path}")
         return 0
 
@@ -316,12 +321,14 @@ def cmd_region(args) -> int:
         box = _expand_box(_parse_box(args.box), getattr(args, "pad", 6))
         R.set_box(page, rid, box)
         R.save_page(path, data)
+        R.mark_mask_stale(work)
         print(f"id={rid} box={box} -> {path}")
         return 0
 
     if action == "delete":
         removed = R.delete(page, rid)
         R.save_page(path, data)
+        R.mark_mask_stale(work)
         print(f"deleted id={rid} ({removed.get('text', '')[:20]!r})，"
               f"後面 id 往前移；剩 {count - 1} 框")
         return 0

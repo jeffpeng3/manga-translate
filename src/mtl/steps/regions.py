@@ -9,6 +9,16 @@ from pathlib import Path
 
 import numpy as np
 
+MASK_STALE = "mask_stale.flag"
+
+
+def mark_mask_stale(work_dir: Path) -> None:
+    """框有變動：提醒 inpaint 前先重建遮罩。"""
+    try:
+        (work_dir / MASK_STALE).write_text("1")
+    except OSError:
+        pass
+
 
 def load_page(work_dir: Path) -> tuple[Path, dict, dict]:
     path = work_dir / "regions.json"
