@@ -24,7 +24,7 @@ rfdetr 的 `optimize_for_inference` 會做 CUDA graph 捕捉，另一個行程�
 `mtl` 每個子命令只處理一頁，循序執行。要跑一整話就外部迴圈：
 
 ```bash
-for p in $(ls ~/kurumi/original/ep18/*.png); do
+for p in $(ls ~/manga/original/ep18/*.png); do
   page=$(basename "$p" .png)
   mtl detect --ep ep18 --page "$page"
 done

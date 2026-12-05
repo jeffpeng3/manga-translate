@@ -9,7 +9,7 @@ set -o pipefail
 EP=${1:-ep18}
 PAGE=${2:-002}
 MTL=${MTL:-mtl}
-ROOT=${MTL_ROOT:-$HOME/kurumi}
+ROOT=${MTL_ROOT:-$HOME/manga}
 
 skip_translate=${MTL_SKIP_TRANSLATE:-0}
 

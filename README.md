@@ -24,8 +24,8 @@ mtl render --ep ep01 --page 001
 ## 快速開始
 
 ```bash
-mkdir -p ~/kurumi/original/ep01
-cp page001.png ~/kurumi/original/ep01/001.png
+mkdir -p ~/manga/original/ep01
+cp page001.png ~/manga/original/ep01/001.png
 
 uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl detect    --ep ep01 --page 001
 uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl ocr       --ep ep01 --page 001

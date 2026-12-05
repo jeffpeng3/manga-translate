@@ -103,7 +103,7 @@ def cmd_translate(args) -> int:
 
     root = Path(args.root).expanduser()
     work = root / "work" / args.ep / args.page
-    gl = Path(args.glossary).expanduser() if args.glossary else Path(__file__).resolve().parents[2] / "reference" / "glossary.yaml"
+    gl = Path(args.glossary).expanduser() if args.glossary else None
     res = asyncio.run(translate_page(work, glossary=gl, base=args.base, model=args.model))
     print(json.dumps(res, ensure_ascii=False))
     return 0
@@ -230,7 +230,7 @@ def cmd_selftest(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mtl", description=f"manga translate pipeline v{VERSION}")
-    ap.add_argument("--root", default="~/kurumi", help="資料根目錄（original / translated）")
+    ap.add_argument("--root", default="~/manga", help="資料根目錄（original / translated）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("render", help="依翻譯 JSON 重新上字")
