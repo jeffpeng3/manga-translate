@@ -28,15 +28,25 @@ description: 把一整部漫畫逐頁翻譯成中文。用 koharu 偵測、hayai
 uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl detect ...
 ```
 
-執行環境用 `uvx`，不需要先建 venv：
+## 安裝方式
+
+**一次安裝，之後直接跑 `mtl`**。不要每次用 `uvx`，那會重新解析依賴：
 
 ```bash
-# 只做排版、校對（輕量）
-uvx --from mtl-manga mtl <command>
-
-# 需要模型的階段（偵測、OCR、修補、放大、上色）
-uvx --from "mtl-manga[gpu,crf]" mtl <command>
+uv tool install --python 3.12 "mtl-manga[gpu,crf]==0.1.2"
+mtl selftest
+mtl detect --ep ep18 --page 002
 ```
+
+實測安裝 1.4 秒（快取命中），之後每次呼叫 0.3 秒。
+
+只有換版本時要重裝，加 `--refresh` 讓索引快取更新：
+
+```bash
+uv tool install --refresh --python 3.12 "mtl-manga[gpu,crf]==新版本"
+```
+
+`uv tool list` 看成裝了什麼，`uv tool uninstall mtl-manga` 移除。
 
 ## 五個階段
 

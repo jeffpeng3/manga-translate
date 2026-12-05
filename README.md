@@ -11,13 +11,15 @@ detect → ocr → translate → inpaint → render
 
 需要中文字型（`MTL_FONT` 或 `~/manga-translate/fonts/`）。`crf-reborn` 只提供 cp312 wheel，所以指定 Python 3.12。
 
-```bash
-# 只做排版、校對
-uvx --python 3.12 --from mtl-manga mtl render --ep ep01 --page 001
+一次安裝，之後直接跑 `mtl`：
 
-# 需要模型的階段
-uvx --python 3.12 --from "mtl-manga[gpu,crf]" mtl detect --ep ep01 --page 001
+```bash
+uv tool install --python 3.12 "mtl-manga[gpu,crf]==0.1.2"
+mtl selftest
+mtl render --ep ep01 --page 001
 ```
+
+（`uvx --from ...` 也可以，但每次都會重新解析依賴，慢很多。）
 
 ## 快速開始
 
